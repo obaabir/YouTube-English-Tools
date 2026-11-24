@@ -231,3 +231,26 @@ button.link { border: none; background: none; padding: 0; text-decoration: under
 /* Lookup open: ~40% transcript / ~60% explain */
 .view.split .result { flex-grow: 1.5; }
 .plain { font-size: 13px; line-height: 1.55; margin: 0 0 8px; }
+
+/* ---------- Overlay mode: refined premium neutrals (warm greige borders, muted slate text) ---------- */
+:root.overlay,
+:root.overlay[data-theme="light"],
+:root.overlay[data-theme="dark"] {
+  --fg: #1f2328;                          /* near-black slate */
+  --muted: #6b6f76;                       /* muted slate */
+  --border: rgba(120, 106, 92, .18);      /* warm greige hairline */
+  --bg: rgba(255, 255, 255, .62);         /* box surface on the off-white glass */
+  --bg-soft: rgba(120, 106, 92, .06);
+  --box-shadow: 0 1px 2px rgba(60, 48, 36, .05);
+}
+/* Transcript (box 1) right under the slim header; explanation (box 2) fills the rest. */
+:root.overlay .view { padding: 2px 8px 8px; gap: 8px; }
+:root.overlay .lines,
+:root.overlay .view.split .result {
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg); box-shadow: var(--box-shadow);
+}
+:root.overlay .lines { background: var(--bg); }
+:root.overlay .selbar { border-color: var(--border); background: var(--bg); box-shadow: var(--box-shadow); }
+:root.overlay .result h4 { color: var(--muted); }
+:root.overlay .item { border-top-color: var(--border); }
+:root.overlay .stubs { border-top-color: var(--border); }

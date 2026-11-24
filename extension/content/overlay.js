@@ -60,7 +60,7 @@
     @keyframes bubbleIn { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
     /* Compact header: logo icon (opens the slide-out bar) … drag space … minimize, close */
     .titlebar {
-      flex: none; height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 7px;
+      flex: none; height: 30px; display: flex; align-items: center; gap: 4px; padding: 3px 6px 0 9px;
       color: #1a1a1a; font: 600 12px/1 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       cursor: grab; user-select: none; touch-action: none;
     }
@@ -68,13 +68,13 @@
     .titlebar.dragging { cursor: grabbing; }
     .drag { flex: 1; align-self: stretch; }
     .logo {
-      flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+      flex: none; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
       display: grid; place-items: center; background: transparent;
       transition: background 250ms ${EASE}, transform 250ms ${EASE};
     }
     .logo:hover { background: rgba(0, 0, 0, .06); }
     .logo.open { background: rgba(225, 29, 46, .10); }
-    .logo img { width: 24px; height: 24px; pointer-events: none; }
+    .logo img { width: 19px; height: 19px; pointer-events: none; }
     /* Slide-out bar: T / V tabs, pin, settings */
     .bar {
       display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap;
@@ -96,7 +96,7 @@
     .bar .tb { width: 26px; height: 24px; }
     .sep { width: 1px; height: 16px; background: rgba(0, 0, 0, .12); margin: 0 2px; }
     .tb {
-      width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 8px;
+      width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 7px;
       background: transparent; color: rgba(26, 26, 26, .55); cursor: pointer; padding: 0;
       transition: background 250ms ${EASE}, color 250ms ${EASE};
     }
