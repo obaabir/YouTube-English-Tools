@@ -69,6 +69,42 @@ button.link { border: none; background: none; padding: 0; text-decoration: under
 .line .ts::before { content: attr(data-ts); } /* pseudo-content is never part of a text selection */
 .line .txt { flex: 1; }
 
+/* ---------- Multi-line selection (pick lines → Explain) ---------- */
+.lines-wrap { position: relative; flex: 1 1 0; min-height: 80px; display: flex; flex-direction: column; }
+.lines-wrap > .lines { flex: 1 1 0; min-height: 0; }
+.lines-wrap:has(> .lines:empty) { display: none; }
+:root { --pick-bg: rgba(255, 0, 0, .08); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) { --pick-bg: rgba(255, 0, 0, .15); } }
+:root[data-theme="dark"]:not(.overlay) { --pick-bg: rgba(255, 0, 0, .15); }
+.line { align-items: flex-start; }
+.line.picked { background: var(--pick-bg); border-left-color: var(--accent); }
+.line .pick {
+  flex: none; width: 20px; height: 20px; margin-top: 1px; padding: 0; border-radius: 50%;
+  border: 1.5px solid var(--border); background: transparent; color: var(--muted);
+  display: grid; place-items: center; font-size: 13px; line-height: 1; cursor: pointer;
+  opacity: .55; transition: background 200ms ease, border-color 200ms ease, color 200ms ease, opacity 200ms ease;
+}
+.line .pick::before { content: "+"; }               /* pseudo-content: never part of a text selection */
+.line:hover .pick, .line .pick:focus-visible { opacity: 1; }
+.line .pick:hover { border-color: var(--accent); color: var(--accent); }
+.line.picked .pick { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff; }
+.line.picked .pick::before { content: "✓"; font-size: 11px; }
+.explain-btn {
+  position: absolute; right: 10px; bottom: 10px; z-index: 2;
+  background: #E53935; border: 0; color: #fff; font-weight: 600; font-size: 13px;
+  padding: 7px 14px; border-radius: 999px; box-shadow: 0 6px 18px rgba(229, 57, 53, .35);
+  opacity: 0; transform: translateY(8px); pointer-events: none;
+  transition: opacity 300ms ease-out, transform 300ms ease-out;
+}
+.explain-btn.show { opacity: 1; transform: none; pointer-events: auto; }
+.explain-btn:hover { background: #d32f2f; }
+.pick-toast {
+  position: absolute; left: 50%; bottom: 54px; z-index: 3; transform: translate(-50%, 6px);
+  background: rgba(26, 26, 26, .88); color: #fff; font-size: 12px; padding: 5px 12px; border-radius: 999px;
+  opacity: 0; pointer-events: none; transition: opacity 200ms ease, transform 200ms ease;
+}
+.pick-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
 /* ---------- Selection bar ---------- */
 .selbar {
   flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px;

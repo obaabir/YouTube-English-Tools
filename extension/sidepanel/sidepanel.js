@@ -157,11 +157,13 @@ function renderLines(cues) {
   lineEls = cues.map((c, i) => {
     const el = h('div', { class: 'line', 'data-i': i },
       h('button', { class: 'ts', 'data-ts': formatTime(c.start), title: 'Play from here', 'aria-label': `Seek to ${formatTime(c.start)}` }),
-      h('span', { class: 'txt' }, c.text));
+      h('span', { class: 'txt' }, c.text),
+      h('button', { class: 'pick', type: 'button', title: 'Add this line to the selection', 'aria-label': 'Add line to selection' }));
     frag.append(el);
     return el;
   });
   wrap.append(frag);
+  clearPicks(); // new video → old line selection no longer applies
 }
 
 let hoverLines = false;
@@ -194,16 +196,93 @@ function setActiveByTime(t) {
 let clickTimer = null;
 $('lines').addEventListener('click', (e) => {
   const line = e.target.closest('.line');
-  if (!line) return;
+  if (!line) { clearPicks(); return; } // empty area of the transcript
   const i = Number(line.dataset.i);
-  if (e.target.closest('.ts')) { seek(i); return; }
+  if (e.target.closest('.pick')) { togglePick(i); return; } // "+" toggles this line
+  if (e.shiftKey) { pickRange(i); return; }                  // Shift+click: range from the anchor line
+  if (e.target.closest('.ts')) { seek(i); pickOnly(i); return; }
   if (e.detail > 1) { clearTimeout(clickTimer); return; }
   clearTimeout(clickTimer);
   clickTimer = setTimeout(() => {
-    if (window.getSelection().isCollapsed) seek(i);
+    if (window.getSelection().isCollapsed) { seek(i); pickOnly(i); }
   }, 260);
 });
 $('lines').addEventListener('dblclick', () => clearTimeout(clickTimer));
+// Shift+click must not extend the browser's text selection across lines.
+$('lines').addEventListener('mousedown', (e) => {
+  if (e.shiftKey && e.target.closest('.line')) e.preventDefault();
+});
+
+// ======================================================================
+// Multi-line selection → "Explain (n lines)" → one sentence lookup
+// ======================================================================
+const MAX_PICK = 5;
+const picked = new Set(); // cue indexes
+let pickAnchor = -1;
+let toastTimer = null;
+
+function renderPicks() {
+  lineEls.forEach((el, i) => el.classList.toggle('picked', picked.has(i)));
+  const btn = $('explainBtn');
+  const n = picked.size;
+  btn.textContent = `Explain (${n} line${n === 1 ? '' : 's'})`;
+  btn.classList.toggle('show', n > 0);
+  btn.tabIndex = n > 0 ? 0 : -1;
+}
+function showPickToast(text) {
+  const t = $('pickToast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
+}
+function clearPicks() {
+  if (!picked.size && pickAnchor < 0) return;
+  picked.clear();
+  pickAnchor = -1;
+  renderPicks();
+}
+function pickOnly(i) {
+  picked.clear();
+  picked.add(i);
+  pickAnchor = i;
+  renderPicks();
+}
+function togglePick(i) {
+  if (picked.has(i)) picked.delete(i);
+  else if (picked.size >= MAX_PICK) { showPickToast(`Max ${MAX_PICK} lines`); return; }
+  else { picked.add(i); pickAnchor = i; }
+  renderPicks();
+}
+function pickRange(i) {
+  if (pickAnchor < 0) { pickOnly(i); return; }
+  const step = i >= pickAnchor ? 1 : -1;
+  let end = i;
+  if (Math.abs(i - pickAnchor) + 1 > MAX_PICK) {
+    end = pickAnchor + step * (MAX_PICK - 1);
+    showPickToast(`Max ${MAX_PICK} lines`);
+  }
+  picked.clear();
+  for (let k = pickAnchor; k !== end + step; k += step) picked.add(k);
+  renderPicks();
+}
+
+$('explainBtn').addEventListener('click', () => {
+  if (!picked.size) return;
+  const idx = [...picked].sort((a, b) => a - b); // chronological, even if not adjacent
+  const text = idx.map((k) => video.cues[k] && video.cues[k].text).filter(Boolean)
+    .join(' ').replace(/\s+/g, ' ').trim();
+  if (!text) return;
+  // Same path as a normal text selection; combined lines are always "Sentence" mode.
+  runLookup({ text: text.slice(0, 600), mode: 'sentence', cueIndex: idx[0] });
+});
+
+// Clicking an empty area of the panel clears the line selection.
+document.addEventListener('click', (e) => {
+  if (!picked.size) return;
+  if (e.target.closest('.line, #explainBtn, #selbar, #result, .lines')) return;
+  clearPicks();
+});
 
 function seek(i) {
   const cue = video.cues[i];
@@ -244,7 +323,7 @@ document.addEventListener('keyup', (e) => { if (e.shiftKey) onSelectionDone(); }
 $('lookupBtn').addEventListener('click', () => selection && runLookup(selection));
 // 50/50 split: transcript on top, lookup result slides up from below (animated in CSS).
 const openResult = () => $('transcriptView').classList.add('split');
-const closeResult = () => $('transcriptView').classList.remove('split');
+const closeResult = () => { $('transcriptView').classList.remove('split'); clearPicks(); };
 $('closeResult').addEventListener('click', closeResult);
 // After the split animation, keep the playing line centred in the (now smaller/larger) transcript.
 $('result').addEventListener('transitionend', (e) => {
@@ -424,6 +503,7 @@ $('exportCsv').addEventListener('click', async () => {
 document.querySelectorAll('.tab').forEach((tab) =>
   tab.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
+    clearPicks();
     $('transcriptView').hidden = tab.dataset.view !== 'transcript';
     $('vocabView').hidden = tab.dataset.view !== 'vocab';
     renderVocab();
