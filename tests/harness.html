@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- Dev harness: loads the real side panel with a mocked chrome.* API.
+     Serve the project root (python -m http.server 8765) and open /tests/harness.html -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Side panel harness</title>
+  <style>body{margin:0} iframe{width:380px;height:760px;border:1px solid #ccc}</style>
+</head>
+<body>
+<iframe id="panel" src="about:blank"></iframe>
+<script>
+const frame = document.getElementById('panel');
+const store = {};               // fake chrome.storage.local
+const storageListeners = [];
+const log = (window.harnessLog = []);
+const cues = [
+  { start: 0.4, end: 2.36, text: "Don't say, \"Sorry, I'm late.\"" },
+  { start: 2.36, end: 4.08, text: '"Thanks for waiting."' },
+  { start: 4.08, end: 8.3, text: "Let me look into it, I won't give up on you." },
+  { start: 8.3, end: 12, text: 'It was a piece of cake once we figured it out.' }
+];
+
+function makeChrome(win) {
+  const listeners = (arr = []) => ({ addListener: (f) => arr.push(f), _fire: (...a) => arr.forEach((f) => f(...a)) });
+  const port = {
+    onMessage: listeners(), onDisconnect: listeners(),
+    postMessage: (m) => log.push(m), disconnect() {}
+  };
+  window.harnessPort = port;
+  return {
+    runtime: { lastError: undefined, openOptionsPage: () => log.push('openOptions') },
+    windows: { getCurrent: async () => ({ id: 1 }) },
+    tabs: {
+      getCurrent: async () => ({ id: 7, windowId: 1, active: true }),
+      query: async () => [{ id: 7, windowId: 1, active: true, url: 'https://www.youtube.com/watch?v=eJZqjJKCtPM' }],
+      connect: () => {
+        setTimeout(() => port.onMessage._fire({ type: 'state', state: {
+          status: 'ready', videoId: 'eJZqjJKCtPM', title: 'Russian Bodybuilder | Max Amini',
+          track: { name: 'English (auto-generated)', lang: 'en', kind: 'asr' }, cues, message: '' } }), 50);
+        return port;
+      },
+      reload: () => log.push('reload'),
+      onActivated: listeners(), onUpdated: listeners()
+    },
+    storage: {
+      local: {
+        async get(k) {
+          if (k == null) return structuredClone(store);
+          const keys = Array.isArray(k) ? k : [k];
+          const out = {}; for (const key of keys) if (key in store) out[key] = structuredClone(store[key]); return out;
+        },
+        async set(obj) {
+          const changes = {};
+          for (const [k, v] of Object.entries(obj)) { changes[k] = { newValue: v }; store[k] = structuredClone(v); }
+          storageListeners.forEach((f) => f(changes, 'local'));
+        },
+        async remove(keys) { for (const k of [].concat(keys)) delete store[k]; }
+      },
+      onChanged: { addListener: (f) => storageListeners.push(f) }
+    }
+  };
+}
+
+// Canned Anthropic reply so lookups render without a real key/network.
+function fakeFetch(url, init = {}) {
+  const respond = (o, status = 200) => Promise.resolve(new Response(JSON.stringify(o), { status }));
+  if (String(url).includes('dictionaryapi.dev')) {
+    log.push({ fetch: url });
+    return respond([{ word: 'waiting', meanings: [{ partOfSpeech: 'verb', definitions: [
+      { definition: 'To remain somewhere until something happens.', example: 'Wait here until your car arrives.' }] }] }]);
+  }
+  if (String(url).includes('mymemory')) {
+    log.push({ fetch: url });
+    return respond({ responseStatus: 200, responseData: { translatedText: 'অপেক্ষা করার জন্য ধন্যবাদ' } });
+  }
+  log.push({ fetch: url, headers: init.headers, body: JSON.parse(init.body) });
+  const user = JSON.parse(init.body).messages[0].content;
+  const json = user.startsWith('Sentence')
+    ? { meaning: 'I will check the problem and I will keep supporting you.', bangla: 'আমি বিষয়টা খতিয়ে দেখব, আমি তোমাকে ছেড়ে দেব না।',
+        items: [
+          { term: 'look into', type: 'phrasal verb', explanation: 'to investigate or examine something', example: 'The police will look into the case.', bangla: 'খতিয়ে দেখা' },
+          { term: 'give up on', type: 'phrasal verb', explanation: 'to stop hoping someone will succeed', example: "Don't give up on your dreams.", bangla: 'আশা ছেড়ে দেওয়া' }
+        ] }
+    : { term: 'waiting', partOfSpeech: 'verb', meaning: 'staying somewhere until something happens', example: 'I am waiting for the bus.', bangla: 'অপেক্ষা করা' };
+  return Promise.resolve(new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(json) }] }), { status: 200 }));
+}
+
+window.setupPanel = (withKey) => {
+  for (const k of Object.keys(store)) delete store[k];
+  if (withKey) store.settings = { provider: 'anthropic', apiKey: 'test-key', model: '', baseUrl: '' };
+  // Load panel HTML with chrome mock injected before its scripts.
+  fetch('../extension/sidepanel/sidepanel.html').then((r) => r.text()).then((html) => {
+    const inject = '<base href="/extension/sidepanel/"><script>window.chrome = parent.makeChromeFor(window); window.fetch = parent.fakeFetch;<\/script>';
+    let out = html.replace('<head>', '<head>' + inject);
+    const q = new URLSearchParams(location.search);
+    if (q.has('overlay')) { // embedded by overlay-demo.html: fill the frame, transparent
+      out = out.replace('<html lang="en">', `<html lang="en" class="overlay" data-theme="${q.get('theme') || 'light'}">`);
+      // Real extension: panel's parent is the YouTube page. Here it's nested one level deeper, so forward up.
+      window.forwardUp = (d) => parent.postMessage(d, '*');
+      out = out.replace(inject, inject + '<script>const __p = window.parent; window.parent = { postMessage: (d) => __p.forwardUp(d) };<\/script>');
+      frame.style.cssText = 'width:100%;height:100vh;border:0;display:block;color-scheme:' + (q.get('theme') || 'light');
+      document.documentElement.style.colorScheme = q.get('theme') || 'light';
+      document.body.style.background = 'transparent';
+    }
+    frame.srcdoc = out;
+  });
+};
+window.makeChromeFor = makeChrome;
+window.fakeFetch = fakeFetch;
+window.tick = (t) => window.harnessPort.onMessage._fire({ type: 'time', t, paused: false });
+setupPanel(!new URLSearchParams(location.search).has('nokey'));
+</script>
+</body>
+</html>

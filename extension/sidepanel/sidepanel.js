@@ -1,0 +1,435 @@
+import { lookupWord, lookupSentence } from '../lib/lookup.js';
+import { getVocab, addVocab, removeVocab, isSaved } from '../lib/storage.js';
+import { classifySelection, toCsv, formatTime } from '../lib/util.js';
+
+const { cueIndexAt } = globalThis.YTETCaptions;
+const $ = (id) => document.getElementById(id);
+
+/** Append children, skipping empty (null/false) ones. */
+const add = (parent, ...kids) => parent.append(...kids.flat().filter(Boolean));
+
+/** Tiny DOM builder. Text is always set via textContent (AI output is never parsed as HTML). */
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+// ======================================================================
+// Connection to the YouTube tab
+// ======================================================================
+const conn = { tabId: null, port: null, gotMessage: false, retries: 0 };
+let windowId = null;
+let video = { status: 'idle', videoId: null, cues: [], track: null, title: '' };
+let activeIdx = -1;
+let lineEls = [];
+
+const isWatchUrl = (url) => /^https:\/\/www\.youtube\.com\/watch\?/.test(url || '');
+
+// Overlay mode: this page is an iframe inside the YouTube tab itself.
+const OVERLAY = document.documentElement.classList.contains('overlay');
+
+async function attach() {
+  if (OVERLAY) {
+    const tab = (await chrome.tabs.getCurrent()) ||
+      (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    disconnect();
+    conn.tabId = tab ? tab.id : null;
+    if (conn.tabId == null) renderVideo({ status: 'error', message: 'Could not find this tab. Reload the page.' });
+    else connect();
+    return;
+  }
+  const [tab] = await chrome.tabs.query({ active: true, windowId });
+  disconnect();
+  if (!tab || !isWatchUrl(tab.url)) {
+    conn.tabId = tab ? tab.id : null;
+    renderVideo({ status: 'not_watch' });
+    return;
+  }
+  conn.tabId = tab.id;
+  connect();
+}
+
+function connect() {
+  conn.gotMessage = false;
+  let port;
+  try {
+    port = chrome.tabs.connect(conn.tabId, { name: 'ytet-panel' });
+  } catch {
+    renderVideo({ status: 'no_script' });
+    return;
+  }
+  conn.port = port;
+  port.onMessage.addListener(onTabMessage);
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError; // read it so Chrome doesn't log it as unchecked
+    if (conn.port !== port) return;
+    conn.port = null;
+    if (!conn.gotMessage && conn.retries >= 2) {
+      renderVideo({ status: 'no_script' }); // content script not in this tab
+      return;
+    }
+    // Tab reloaded/navigated, or script not ready yet: retry shortly.
+    conn.retries++;
+    setTimeout(() => { if (!conn.port) attach(); }, 800);
+  });
+}
+
+function disconnect() {
+  if (conn.port) { const p = conn.port; conn.port = null; try { p.disconnect(); } catch {} }
+}
+
+function send(msg) { if (conn.port) conn.port.postMessage(msg); }
+
+function onTabMessage(msg) {
+  conn.gotMessage = true;
+  conn.retries = 0;
+  if (msg.type === 'state') renderVideo(msg.state);
+  else if (msg.type === 'time') setActiveByTime(msg.t);
+}
+
+// ======================================================================
+// Transcript rendering + sync
+// ======================================================================
+const STATUS_TEXT = {
+  idle: ['', ''],
+  ready: ['', ''],
+  loading: ['', 'Loading captions…'],
+  not_watch: ['warn', 'Open a YouTube video (youtube.com/watch…) to see its transcript.'],
+  no_script: ['warn', 'This tab needs one reload after the extension was installed or updated.'],
+  no_captions: ['warn', 'No captions available for this video.']
+};
+
+function renderVideo(state) {
+  const sameCues = state.status === 'ready' && video.status === 'ready' &&
+    state.videoId === video.videoId && state.cues && state.cues.length === video.cues.length;
+  video = { cues: [], ...state };
+
+  // meta line
+  const meta = $('meta');
+  meta.textContent = '';
+  if (state.title) meta.append(state.title);
+  if (state.track) meta.append(` · ${state.track.name}`);
+  meta.title = meta.textContent;
+
+  // status box
+  const box = $('statusBox');
+  box.textContent = '';
+  let [kind, text] = STATUS_TEXT[state.status] || ['err', state.message || 'Something went wrong.'];
+  if (state.status === 'needs_cc') kind = 'warn';
+  if (text) {
+    box.className = `notice ${kind}`;
+    box.append(text);
+    const actions = h('div', { class: 'actions' });
+    if (state.status === 'no_script') {
+      actions.append(h('button', { onclick: () => chrome.tabs.reload(conn.tabId) }, 'Reload tab'));
+    } else if (state.status === 'needs_cc') {
+      actions.append(
+        h('button', { class: 'primary', onclick: () => send({ type: 'enableCC' }) }, 'Turn on CC'), ' ',
+        h('button', { onclick: () => send({ type: 'reload' }) }, 'Try again'));
+    } else if (state.status === 'error') {
+      actions.append(h('button', { onclick: () => send({ type: 'reload' }) }, 'Try again'));
+    }
+    if (actions.childNodes.length) box.append(actions);
+    box.hidden = false;
+  } else {
+    box.hidden = true;
+  }
+
+  if (!sameCues) renderLines(state.status === 'ready' ? state.cues : []);
+}
+
+function renderLines(cues) {
+  const wrap = $('lines');
+  wrap.textContent = '';
+  activeIdx = -1;
+  $('now').textContent = '';
+  const frag = document.createDocumentFragment();
+  lineEls = cues.map((c, i) => {
+    const el = h('div', { class: 'line', 'data-i': i },
+      h('button', { class: 'ts', 'data-ts': formatTime(c.start), title: 'Play from here', 'aria-label': `Seek to ${formatTime(c.start)}` }),
+      h('span', { class: 'txt' }, c.text));
+    frag.append(el);
+    return el;
+  });
+  wrap.append(frag);
+}
+
+let hoverLines = false;
+let hoverNow = false;
+$('lines').addEventListener('mouseenter', () => (hoverLines = true));
+$('lines').addEventListener('mouseleave', () => (hoverLines = false));
+$('now').addEventListener('mouseenter', () => (hoverNow = true));
+$('now').addEventListener('mouseleave', () => (hoverNow = false));
+
+function setActiveByTime(t) {
+  if (!video.cues.length) return;
+  const idx = cueIndexAt(video.cues, t);
+  const now = $('now');
+  if (idx === activeIdx) return;
+  if (activeIdx >= 0 && lineEls[activeIdx]) lineEls[activeIdx].classList.remove('active');
+  activeIdx = idx;
+  if (idx < 0) { if (!hoverNow) now.classList.add('dim'); return; }
+  const el = lineEls[idx];
+  el.classList.add('active');
+  // Don't move text while the user is reading/selecting it.
+  if (!hoverNow) {
+    now.textContent = video.cues[idx].text;
+    now.dataset.i = idx;
+    now.classList.remove('dim');
+  }
+  if (!hoverLines) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+// Click a line → seek (but not when the user is selecting text or double-clicking a word).
+let clickTimer = null;
+$('lines').addEventListener('click', (e) => {
+  const line = e.target.closest('.line');
+  if (!line) return;
+  const i = Number(line.dataset.i);
+  if (e.target.closest('.ts')) { seek(i); return; }
+  if (e.detail > 1) { clearTimeout(clickTimer); return; }
+  clearTimeout(clickTimer);
+  clickTimer = setTimeout(() => {
+    if (window.getSelection().isCollapsed) seek(i);
+  }, 260);
+});
+$('lines').addEventListener('dblclick', () => clearTimeout(clickTimer));
+
+function seek(i) {
+  const cue = video.cues[i];
+  if (!cue) return;
+  send({ type: 'seek', t: cue.start + 0.01 });
+}
+
+// ======================================================================
+// Selection → lookup
+// ======================================================================
+let selection = null; // { text, mode, cueIndex }
+
+function cueIndexFromNode(node) {
+  const el = node && (node.nodeType === 1 ? node : node.parentElement);
+  if (!el) return -1;
+  const line = el.closest('.line');
+  if (line) return Number(line.dataset.i);
+  if (el.closest('#now')) return Number($('now').dataset.i ?? -1);
+  return -1;
+}
+
+function onSelectionDone() {
+  const sel = window.getSelection();
+  const text = sel.toString().replace(/\s+/g, ' ').trim();
+  const inArea = sel.anchorNode && ($('lines').contains(sel.anchorNode) || $('now').contains(sel.anchorNode));
+  if (!text || !inArea) return;
+  const mode = classifySelection(text);
+  if (!mode) return;
+  selection = { text: text.slice(0, 600), mode, cueIndex: cueIndexFromNode(sel.anchorNode) };
+  $('selMode').textContent = mode === 'word' ? 'Word' : 'Sentence';
+  $('selText').textContent = `“${selection.text}”`;
+  $('selText').title = selection.text;
+  $('selbar').hidden = false;
+}
+document.addEventListener('mouseup', () => setTimeout(onSelectionDone, 0));
+document.addEventListener('keyup', (e) => { if (e.shiftKey) onSelectionDone(); });
+
+$('lookupBtn').addEventListener('click', () => selection && runLookup(selection));
+$('closeResult').addEventListener('click', () => { $('result').hidden = true; });
+
+let lookupToken = 0;
+async function runLookup(sel) {
+  const token = ++lookupToken;
+  const body = $('resultBody');
+  $('result').hidden = false;
+  body.textContent = '';
+  add(body, h('div', { class: 'quote' }, `“${sel.text}”`), h('div', { class: 'muted' }, 'Looking up…'));
+  try {
+    const { data, cached } = sel.mode === 'word' ? await lookupWord(sel.text) : await lookupSentence(sel.text);
+    if (token !== lookupToken) return;
+    body.textContent = '';
+    if (sel.mode === 'word') await renderWord(body, data, sel);
+    else await renderSentence(body, data, sel);
+    if (cached) add(body, h('div', { class: 'muted small' }, 'From cache'));
+  } catch (err) {
+    if (token !== lookupToken) return;
+    body.textContent = '';
+    const actions = h('div', { class: 'actions' });
+    if (err.code === 'NO_KEY' || err.code === 'AUTH') {
+      actions.append(h('button', { onclick: () => chrome.runtime.openOptionsPage() }, 'Open Settings'));
+    } else {
+      actions.append(h('button', { onclick: () => runLookup(sel) }, 'Retry'));
+    }
+    add(body, h('div', { class: 'quote' }, `“${sel.text}”`),
+      h('div', { class: 'notice err' }, err.message || String(err), actions));
+  }
+}
+
+function field(label, value, cls) {
+  if (!value) return null;
+  return h('div', { class: 'field' }, h('b', {}, label + ': '), h('span', { class: cls }, value));
+}
+
+function sourceInfo(sel) {
+  const cue = video.cues[sel.cueIndex];
+  return {
+    source: cue ? cue.text : sel.text,
+    videoId: video.videoId || '',
+    videoTitle: video.title || '',
+    time: cue ? Math.floor(cue.start) : 0
+  };
+}
+
+async function saveButton(item) {
+  const btn = h('button', { class: 'save small' }, 'Save');
+  const mark = () => { btn.textContent = 'Saved ✓'; btn.disabled = true; btn.classList.add('saved'); };
+  if (await isSaved(item)) mark();
+  btn.addEventListener('click', async () => { await addVocab(item); mark(); });
+  return btn;
+}
+
+async function renderWord(body, d, sel) {
+  const item = { term: d.term, type: 'word', meaning: d.meaning, example: d.example, bangla: d.bangla, ...sourceInfo(sel) };
+  add(body, 
+    h('h3', {}, d.term, d.partOfSpeech ? h('span', { class: 'badge' }, d.partOfSpeech) : null,
+      h('span', { class: 'spacer' }), await saveButton(item)),
+    field('Meaning', d.meaning),
+    field('Example', d.example),
+    field('বাংলা', d.bangla, 'bn'),
+    d.banglaError ? h('div', { class: 'muted small' }, d.banglaError) : null,
+    d.note ? h('div', { class: 'muted small' }, d.note) : null
+  );
+}
+
+function needsKeyNotice() {
+  return h('div', { class: 'notice warn' },
+    'Add a free Gemini key in Settings to enable idiom extraction. ',
+    h('button', { class: 'link', onclick: () => chrome.runtime.openOptionsPage() }, 'Open Settings'));
+}
+
+const badgeClass = (type) => 'badge' + (type === 'idiom' ? ' idiom' : type === 'phrasal verb' ? ' phrasal' : '');
+
+async function renderSentence(body, d, sel) {
+  add(body, 
+    h('div', { class: 'quote' }, `“${sel.text}”`),
+    field('Meaning', d.meaning),
+    field('বাংলা', d.bangla, 'bn'),
+    h('h4', {}, 'Phrasal verbs, idioms & vocabulary')
+  );
+  if (d.needsKey) {
+    add(body, needsKeyNotice());
+    return;
+  }
+  if (!d.items.length) {
+    add(body, h('div', { class: 'muted' }, 'None found in this sentence.'));
+    return;
+  }
+  const src = sourceInfo(sel);
+  for (const it of d.items) {
+    const item = { term: it.term, type: it.type, meaning: it.explanation, example: it.example, bangla: it.bangla, ...src, source: sel.text };
+    add(body, h('div', { class: 'item' },
+      h('div', { class: 'head' },
+        h('span', { class: badgeClass(it.type) }, it.type),
+        h('span', { class: 'term' }, it.term),
+        h('span', { class: 'spacer' }),
+        await saveButton(item)),
+      it.explanation ? h('div', {}, it.explanation) : null,
+      field('Example', it.example),
+      field('বাংলা', it.bangla, 'bn')));
+  }
+}
+
+// ======================================================================
+// Vocabulary view
+// ======================================================================
+async function renderVocab() {
+  const all = await getVocab();
+  $('vocabCount').textContent = all.length ? `(${all.length})` : '';
+  if ($('vocabView').hidden) return;
+  const q = $('vocabSearch').value.trim().toLowerCase();
+  const list = q
+    ? all.filter((v) => [v.term, v.meaning, v.bangla, v.example, v.type].some((s) => (s || '').toLowerCase().includes(q)))
+    : all;
+  const wrap = $('vocabList');
+  wrap.textContent = '';
+  if (!list.length) {
+    wrap.append(h('div', { class: 'empty muted' },
+      all.length ? 'No matches.' : 'No saved words yet. Select a word or sentence in the transcript, look it up, and press Save.'));
+    return;
+  }
+  for (const v of list) {
+    const link = v.videoId ? `https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}&t=${v.time || 0}s` : null;
+    wrap.append(h('div', { class: 'vitem' },
+      h('div', { class: 'head' },
+        h('span', { class: 'term' }, v.term),
+        h('span', { class: badgeClass(v.type) }, v.type),
+        h('button', { class: 'icon del', title: 'Delete', 'aria-label': `Delete ${v.term}`, onclick: () => removeVocab(v.id) }, '🗑')),
+      v.meaning ? h('div', {}, v.meaning) : null,
+      field('Example', v.example),
+      field('বাংলা', v.bangla, 'bn'),
+      link ? h('div', { class: 'small' }, h('a', { href: link, target: '_blank', rel: 'noopener' }, `From: ${v.videoTitle || 'video'} @ ${formatTime(v.time)}`)) : null));
+  }
+}
+
+$('vocabSearch').addEventListener('input', renderVocab);
+
+$('exportCsv').addEventListener('click', async () => {
+  const all = await getVocab();
+  if (!all.length) { alert('Your vocabulary list is empty.'); return; }
+  const rows = all.map((v) => ({
+    ...v,
+    url: v.videoId ? `https://www.youtube.com/watch?v=${v.videoId}&t=${v.time || 0}s` : ''
+  }));
+  const csv = toCsv(rows, [
+    { key: 'term', label: 'Term' }, { key: 'type', label: 'Type' }, { key: 'meaning', label: 'Meaning' },
+    { key: 'example', label: 'Example' }, { key: 'bangla', label: 'Bangla' }, { key: 'source', label: 'Source sentence' },
+    { key: 'videoTitle', label: 'Video' }, { key: 'url', label: 'Video link' }, { key: 'addedAt', label: 'Added' }
+  ]);
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = h('a', { href: url, download: `english-vocab-${new Date().toISOString().slice(0, 10)}.csv` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
+
+// ======================================================================
+// Tabs, settings, startup
+// ======================================================================
+document.querySelectorAll('.tab').forEach((tab) =>
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
+    $('transcriptView').hidden = tab.dataset.view !== 'transcript';
+    $('vocabView').hidden = tab.dataset.view !== 'vocab';
+    renderVocab();
+  }));
+
+const openSettings = () => chrome.runtime.openOptionsPage();
+$('openSettings').addEventListener('click', openSettings);
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes.vocab) renderVocab();
+});
+
+chrome.tabs.onActivated.addListener((info) => { if (!OVERLAY && info.windowId === windowId) attach(); });
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (OVERLAY) return; // the content script follows YouTube navigation itself
+  if (tab.windowId !== windowId || !tab.active) return;
+  // Full page loads, or moving between watch / non-watch pages.
+  if (info.status === 'complete' && !conn.port) attach();
+  else if (info.url && isWatchUrl(info.url) !== (video.status !== 'not_watch')) attach();
+});
+
+(async function init() {
+  windowId = (await chrome.windows.getCurrent()).id;
+  renderVocab();
+  attach();
+})();

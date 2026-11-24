@@ -1,0 +1,99 @@
+import { PROVIDERS, getProvider } from '../lib/providers/index.js';
+import { getSettings, saveSettings, cacheCount, cacheClear } from '../lib/storage.js';
+import { testConnection } from '../lib/lookup.js';
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  provider: $('provider'), apiKey: $('apiKey'), model: $('model'), baseUrl: $('baseUrl'),
+  baseUrlWrap: $('baseUrlWrap'), keyHint: $('keyHint'), modelHint: $('modelHint'),
+  status: $('status'), noKey: $('noKey'), cacheInfo: $('cacheInfo')
+};
+
+for (const p of Object.values(PROVIDERS)) {
+  els.provider.add(new Option(p.label, p.id));
+}
+
+function setStatus(text, kind = '') {
+  els.status.textContent = text;
+  els.status.className = kind;
+}
+
+function refreshProviderUi() {
+  const p = getProvider(els.provider.value);
+  els.keyHint.textContent = p.keyHint;
+  els.model.placeholder = p.defaultModel || 'e.g. gpt-4o-mini';
+  els.modelHint.textContent = p.modelHint || 'Required: the model name your provider uses.';
+  els.baseUrlWrap.hidden = p.id !== 'openai';
+}
+
+function readForm() {
+  return {
+    provider: els.provider.value,
+    apiKey: els.apiKey.value.trim(),
+    model: els.model.value.trim(),
+    baseUrl: els.provider.value === 'openai' ? els.baseUrl.value.trim() : ''
+  };
+}
+
+/** Custom Base URLs need host permission for that origin (requested on a click). */
+async function ensureHostPermission(s) {
+  if (s.provider !== 'openai' || !s.baseUrl) return true;
+  let origin;
+  try {
+    const u = new URL(s.baseUrl);
+    if (u.protocol !== 'https:') throw new Error();
+    origin = `${u.origin}/*`;
+  } catch {
+    setStatus('Base URL must be a valid https:// address.', 'err');
+    return false;
+  }
+  if (await chrome.permissions.contains({ origins: [origin] })) return true;
+  const granted = await chrome.permissions.request({ origins: [origin] });
+  if (!granted) setStatus('Access to that Base URL was not allowed.', 'err');
+  return granted;
+}
+
+async function load() {
+  const s = await getSettings();
+  els.provider.value = s.provider;
+  els.apiKey.value = s.apiKey;
+  els.model.value = s.model;
+  els.baseUrl.value = s.baseUrl;
+  els.noKey.hidden = !!s.apiKey;
+  refreshProviderUi();
+  els.cacheInfo.textContent = `${await cacheCount()} cached lookups`;
+}
+
+els.provider.addEventListener('change', refreshProviderUi);
+$('toggleKey').addEventListener('click', (e) => {
+  const show = els.apiKey.type === 'password';
+  els.apiKey.type = show ? 'text' : 'password';
+  e.target.textContent = show ? 'Hide' : 'Show';
+});
+
+$('save').addEventListener('click', async () => {
+  const s = readForm();
+  if (!(await ensureHostPermission(s))) return;
+  await saveSettings(s);
+  els.noKey.hidden = !!s.apiKey;
+  setStatus(s.apiKey ? 'Saved.' : 'Saved — but no API key is set.', s.apiKey ? 'ok' : 'err');
+});
+
+$('test').addEventListener('click', async () => {
+  const s = readForm();
+  if (!(await ensureHostPermission(s))) return;
+  setStatus('Testing…');
+  try {
+    await testConnection(s);
+    setStatus('Connection works ✓', 'ok');
+  } catch (err) {
+    setStatus(err.message, 'err');
+  }
+});
+
+$('clearCache').addEventListener('click', async () => {
+  await cacheClear();
+  els.cacheInfo.textContent = '0 cached lookups';
+});
+
+load();

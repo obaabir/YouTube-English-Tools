@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="YouTube English Tools">
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#ff7a7a"/>
+      <stop offset="0.42" stop-color="#e5182b"/>
+      <stop offset="1" stop-color="#7c0814"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="play" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffe1e1"/>
+    </linearGradient>
+  </defs>
+  <!-- Speech/subtitle bubble with a tail (caption motif) -->
+  <path d="M30 10H98A22 22 0 0 1 120 32V74A22 22 0 0 1 98 96H62L40 114.5C36.6 117.3 32 115 32 110.6V96H30A22 22 0 0 1 8 74V32A22 22 0 0 1 30 10Z"
+        fill="url(#red)"/>
+  <!-- Inner rim -->
+  <path d="M30 13H98A19 19 0 0 1 117 32V74A19 19 0 0 1 98 93H61L38.5 112C37 113.2 35 112.2 35 110.3V93H30A19 19 0 0 1 11 74V32A19 19 0 0 1 30 13Z"
+        fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="2"/>
+  <!-- Gloss highlight -->
+  <path d="M30 15H98A17 17 0 0 1 115 32V42C84 54 44 54 13 42V32A17 17 0 0 1 30 15Z" fill="url(#gloss)"/>
+  <!-- Rounded play triangle -->
+  <path d="M52 35L52 71L82 53Z" fill="url(#play)" stroke="url(#play)" stroke-width="8" stroke-linejoin="round"/>
+  <!-- Caption line -->
+  <rect x="44" y="80" width="40" height="5" rx="2.5" fill="#fff" fill-opacity=".75"/>
+</svg>

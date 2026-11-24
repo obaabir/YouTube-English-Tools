@@ -1,0 +1,137 @@
+// Run: node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import {
+  normalizeKey, classifySelection, extractJson, validateWord, validateSentence, toCsv, formatTime
+} from '../extension/lib/util.js';
+
+const require = createRequire(import.meta.url);
+const C = require('../extension/lib/captions.js');
+
+// Shape copied from a real auto-generated (asr) json3 response.
+const ASR = {
+  events: [
+    { tStartMs: 0, dDurationMs: 192959, id: 1, wpWinPosId: 1, wsWinStyleId: 1 },
+    { tStartMs: 400, dDurationMs: 3680, wWinId: 1, segs: [{ utf8: "Don't" }, { utf8: ' say,', tOffsetMs: 200 }, { utf8: ' "Sorry,', tOffsetMs: 520 }, { utf8: " I'm", tOffsetMs: 840 }, { utf8: ' late."', tOffsetMs: 960 }] },
+    { tStartMs: 2350, dDurationMs: 1730, wWinId: 1, aAppend: 1, segs: [{ utf8: '\n' }] },
+    { tStartMs: 2360, dDurationMs: 3680, wWinId: 1, segs: [{ utf8: '"Thanks' }, { utf8: ' for', tOffsetMs: 360 }, { utf8: ' waiting."', tOffsetMs: 480 }] },
+    { tStartMs: 4080, dDurationMs: 4240, wWinId: 1, segs: [{ utf8: 'Let' }, { utf8: ' me' }, { utf8: ' look' }, { utf8: ' into' }, { utf8: ' it.' }] }
+  ]
+};
+
+test('json3 (auto-generated): skips empty/newline events, fixes overlaps', () => {
+  const cues = C.parseJson3(ASR);
+  assert.deepEqual(cues.map((c) => c.text), [`Don't say, "Sorry, I'm late."`, '"Thanks for waiting."', 'Let me look into it.']);
+  assert.equal(cues[0].start, 0.4);
+  assert.equal(cues[0].end, 2.36); // clipped to next cue start
+  assert.equal(cues[2].end, 8.32);
+});
+
+test('parseCaptions handles json, xml, empty', () => {
+  assert.equal(C.parseCaptions('').length, 0);
+  assert.equal(C.parseCaptions('   ').length, 0);
+  assert.equal(C.parseCaptions(JSON.stringify(ASR)).length, 3);
+  const xml = '<?xml version="1.0"?><transcript><text start="1.5" dur="2">It&#39;s &amp; done</text><text start="4" dur="1">bye &quot;now&quot;</text></transcript>';
+  const cues = C.parseCaptions(xml);
+  assert.deepEqual(cues.map((c) => c.text), ["It's & done", 'bye "now"']);
+  assert.equal(cues[0].start, 1.5);
+  const srv3 = '<timedtext><body><p t="1000" d="1500">Hello <s>world</s></p></body></timedtext>';
+  assert.equal(C.parseCaptions(srv3)[0].text, 'Hello world');
+});
+
+test('pickTrack prefers English manual, then English auto', () => {
+  const t = [{ lang: 'bn', kind: '' }, { lang: 'en', kind: 'asr' }, { lang: 'en-GB', kind: '' }];
+  assert.equal(C.pickTrack(t).lang, 'en-GB');
+  assert.equal(C.pickTrack(t.slice(0, 2)).lang, 'en');
+  assert.equal(C.pickTrack([{ lang: 'fr', kind: 'asr' }]).lang, 'fr');
+  assert.equal(C.pickTrack([]), null);
+});
+
+test('cueIndexAt finds the active cue', () => {
+  const cues = C.parseJson3(ASR);
+  assert.equal(C.cueIndexAt(cues, 0.1), -1);
+  assert.equal(C.cueIndexAt(cues, 1), 0);
+  assert.equal(C.cueIndexAt(cues, 2.36), 1);
+  assert.equal(C.cueIndexAt(cues, 5), 2);
+  assert.equal(C.cueIndexAt(cues, 50), -1); // long after last cue
+});
+
+test('classifySelection: 1–3 words = word, 4+ = sentence', () => {
+  assert.equal(classifySelection('  hello, '), 'word');
+  assert.equal(classifySelection('give up'), 'word');
+  assert.equal(classifySelection('Let me look into it.'), 'sentence');
+  assert.equal(classifySelection('...'), null);
+  assert.equal(classifySelection(''), null);
+});
+
+test('normalizeKey makes stable cache keys', () => {
+  assert.equal(normalizeKey('  Hello,  World!  '), 'hello,  world'.replace(/\s+/g, ' '));
+  assert.equal(normalizeKey('“Don’t”'), "don't");
+  assert.equal(normalizeKey('Give UP'), normalizeKey('give up.'));
+});
+
+test('extractJson tolerates fences and chatter', () => {
+  assert.deepEqual(extractJson('```json\n{"a": 1}\n```'), { a: 1 });
+  assert.deepEqual(extractJson('Sure! {"a": {"b": 2}} hope it helps'), { a: { b: 2 } });
+  assert.throws(() => extractJson('no json here'));
+});
+
+test('validateWord / validateSentence normalise model output', () => {
+  const w = validateWord({ meaning: ' to stop trying ', example: 'Never give up.', bangla: 'হাল ছেড়ে দেওয়া' }, 'give up');
+  assert.equal(w.term, 'give up');
+  assert.equal(w.meaning, 'to stop trying');
+  assert.throws(() => validateWord({}, 'x'));
+
+  const s = validateSentence({
+    meaning: 'm', bangla: 'b',
+    items: [{ term: 'look into', type: 'Phrasal Verb', explanation: 'investigate' }, { term: '', type: 'idiom' }, { term: 'late', type: 'weird' }]
+  });
+  assert.equal(s.items.length, 2);
+  assert.equal(s.items[0].type, 'phrasal verb');
+  assert.equal(s.items[1].type, 'vocabulary');
+  assert.deepEqual(validateSentence({ meaning: 'm' }).items, []);
+});
+
+test('toCsv escapes and keeps Bangla', () => {
+  const csv = toCsv([{ a: 'x, "y"', b: 'বাংলা\nline' }], [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }]);
+  assert.ok(csv.startsWith('﻿A,B\r\n'));
+  assert.ok(csv.includes('"x, ""y"""'));
+  assert.ok(csv.includes('"বাংলা\nline"'));
+});
+
+test('formatTime', () => {
+  assert.equal(formatTime(5), '0:05');
+  assert.equal(formatTime(125.9), '2:05');
+  assert.equal(formatTime(3725), '1:02:05');
+});
+
+// ---------- free (key-less) providers ----------
+import { parseDictionary, parseMyMemory } from '../extension/lib/providers/free.js';
+
+test('parseDictionary picks first definition and an example', () => {
+  // Shape from a real api.dictionaryapi.dev response.
+  const data = [{ word: 'waiting', meanings: [
+    { partOfSpeech: 'verb', definitions: [
+      { definition: 'To delay movement or action until the arrival of.' },
+      { definition: 'To remain in readiness.', example: 'Wait here until your car arrives.' }] },
+    { partOfSpeech: 'noun', definitions: [{ definition: 'The act of staying.', example: 'The waiting was long.' }] }
+  ] }];
+  assert.deepEqual(parseDictionary(data, 'waiting'), {
+    term: 'waiting', partOfSpeech: 'verb',
+    meaning: 'To delay movement or action until the arrival of.', example: 'Wait here until your car arrives.'
+  });
+  assert.equal(parseDictionary({ title: 'No Definitions Found' }, 'x'), null);
+  assert.equal(parseDictionary([], 'x'), null);
+});
+
+test('parseMyMemory returns Bangla, flags quota and errors', () => {
+  assert.equal(parseMyMemory(200, { responseStatus: 200, responseData: { translatedText: 'অপেক্ষা করার জন্য ধন্যবাদ' } }),
+    'অপেক্ষা করার জন্য ধন্যবাদ');
+  assert.equal(parseMyMemory(200, { responseStatus: 200, responseData: { translatedText: 'it&#39;s &amp; ok' } }), "it's & ok");
+  assert.throws(() => parseMyMemory(200, { responseStatus: 200, quotaFinished: true, responseData: { translatedText: 'x' } }),
+    (e) => e.code === 'RATE_LIMIT');
+  assert.throws(() => parseMyMemory(200, { responseStatus: 200, responseData: { translatedText: 'MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS' } }),
+    (e) => e.code === 'RATE_LIMIT');
+  assert.throws(() => parseMyMemory(500, null), (e) => e.code === 'HTTP');
+});

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>YouTube English Tools</title>
+  <script src="mode.js"></script>
+  <link rel="stylesheet" href="../lib/base.css">
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="topbar">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="transcript" role="tab">Transcript</button>
+      <button class="tab" data-view="vocab" role="tab">Vocabulary <span id="vocabCount" class="count"></span></button>
+    </nav>
+    <div class="topactions">
+      <button id="openSettings" class="icon" title="Settings" aria-label="Settings">⚙</button>
+    </div>
+  </header>
+
+  <!-- ============ Transcript view ============ -->
+  <section id="transcriptView" class="view">
+    <div id="meta" class="meta muted"></div>
+    <div id="statusBox" class="notice" hidden></div>
+
+    <div id="now" class="now" aria-live="polite" title="Current subtitle line (pauses while your mouse is over it)"></div>
+
+    <div id="lines" class="lines" tabindex="0"></div>
+
+    <div id="selbar" class="selbar" hidden>
+      <span id="selMode" class="badge"></span>
+      <span id="selText" class="seltext"></span>
+      <button id="lookupBtn" class="primary">Look up</button>
+    </div>
+
+    <div id="result" class="result" hidden>
+      <button id="closeResult" class="icon close" title="Close" aria-label="Close">✕</button>
+      <div id="resultBody"></div>
+    </div>
+  </section>
+
+  <!-- ============ Vocabulary view ============ -->
+  <section id="vocabView" class="view" hidden>
+    <div class="notice warn">Saved words are stored only in this browser (not synced). Export to CSV to keep a copy.</div>
+    <div class="vocabtools">
+      <input id="vocabSearch" type="search" placeholder="Search saved words…">
+      <button id="exportCsv">Export CSV</button>
+    </div>
+    <div id="vocabList" class="vocablist"></div>
+  </section>
+
+  <!-- ============ Coming soon (stubs only) ============ -->
+  <footer class="stubs" title="Coming soon">
+    <span class="stubs-label">Coming soon</span>
+    <button disabled title="Coming soon: loop / replay a sentence">↻ Loop</button>
+    <button disabled title="Coming soon: show Bangla under each line" class="bn">বাং lines</button>
+    <button disabled title="Coming soon: highlight advanced words">★ Highlight</button>
+    <button disabled title="Coming soon: pronunciation audio">♪ Speak</button>
+    <button disabled title="Coming soon: daily review quiz">✎ Quiz</button>
+  </footer>
+
+  <script src="../lib/captions.js"></script>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

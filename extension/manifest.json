@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube English Tools",
+  "version": "0.1.0",
+  "description": "Learn English from YouTube captions: synced transcript, word & sentence explanations with Bangla, and a saved vocabulary list.",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel", "storage"],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.dictionaryapi.dev/*",
+    "https://api.mymemory.translated.net/*"
+  ],
+  "optional_host_permissions": ["https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "options_page": "options/options.html",
+  "action": {
+    "default_title": "YouTube English Tools",
+    "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content/bridge.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["lib/captions.js", "content/content.js", "content/overlay.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["sidepanel/*", "lib/*", "icons/*"],
+      "matches": ["https://www.youtube.com/*"]
+    }
+  ]
+}

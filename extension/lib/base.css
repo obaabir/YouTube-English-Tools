@@ -1,0 +1,59 @@
+:root {
+  --bg: #ffffff;
+  --bg-soft: #f4f4f5;
+  --bg-active: #fff3c4;
+  --fg: #18181b;
+  --muted: #71717a;
+  --border: #e4e4e7;
+  --accent: #dc2626;
+  --accent-fg: #ffffff;
+  --ok: #15803d;
+  --warn-bg: #fff7ed;
+  --warn-fg: #9a3412;
+  --err-bg: #fef2f2;
+  --err-fg: #b91c1c;
+  --radius: 8px;
+  color-scheme: light dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #18181b; --bg-soft: #27272a; --bg-active: #3f3a1d; --fg: #f4f4f5; --muted: #a1a1aa;
+  --border: #3f3f46; --accent: #ef4444; --ok: #4ade80; --warn-bg: #3b2410; --warn-fg: #fdba74;
+  --err-bg: #3b1414; --err-fg: #fca5a5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --bg: #18181b;
+    --bg-soft: #27272a;
+    --bg-active: #3f3a1d;
+    --fg: #f4f4f5;
+    --muted: #a1a1aa;
+    --border: #3f3f46;
+    --accent: #ef4444;
+    --ok: #4ade80;
+    --warn-bg: #3b2410;
+    --warn-fg: #fdba74;
+    --err-bg: #3b1414;
+    --err-fg: #fca5a5;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button {
+  border: 1px solid var(--border); background: var(--bg-soft); border-radius: 6px;
+  padding: 4px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+input, select {
+  border: 1px solid var(--border); background: var(--bg); border-radius: 6px; padding: 6px 8px; width: 100%;
+}
+.notice { padding: 8px 10px; border-radius: var(--radius); font-size: 13px; }
+.notice.warn { background: var(--warn-bg); color: var(--warn-fg); }
+.notice.err { background: var(--err-bg); color: var(--err-fg); }
+.muted { color: var(--muted); }
+.bn { font-family: "Noto Sans Bengali", "Nirmala UI", "Vrinda", system-ui, sans-serif; }

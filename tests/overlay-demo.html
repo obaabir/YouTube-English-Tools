@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- Visual check of content/overlay.js on a fake YouTube-like layout (mocked chrome API).
+     Serve the project root and open /tests/overlay-demo.html -->
+<html lang="en" dark>
+<head>
+  <meta charset="utf-8">
+  <title>Overlay demo</title>
+  <style>
+    body { margin: 0; background: #0f0f0f; color: #fff; font: 14px system-ui; }
+    .mast { height: 56px; background: #0f0f0f; border-bottom: 1px solid #222; }
+    ytd-watch-flexy { display: flex; gap: 24px; padding: 24px; }
+    #primary { flex: 1; }
+    .player { aspect-ratio: 16/9; border-radius: 12px; background: linear-gradient(135deg, #1e3a8a, #9d174d 60%, #f59e0b); }
+    #secondary { width: 402px; flex: none; }
+    .card { display: flex; gap: 8px; margin-bottom: 12px; }
+    .thumb { width: 168px; height: 94px; border-radius: 8px; flex: none; }
+  </style>
+</head>
+<body>
+  <div class="mast"></div>
+  <ytd-watch-flexy>
+    <div id="primary"><div class="player"></div><h2>Russian Bodybuilder | Max Amini</h2></div>
+    <div id="secondary"></div>
+  </ytd-watch-flexy>
+  <script>
+    const colors = ['#ef4444', '#22c55e', '#3b82f6', '#eab308', '#a855f7', '#14b8a6'];
+    const sec = document.getElementById('secondary');
+    for (let i = 0; i < 10; i++) sec.insertAdjacentHTML('beforeend',
+      `<div class="card"><div class="thumb" style="background:${colors[i % 6]}"></div><div><b>Recommended video ${i + 1}</b><br>Channel name<br>1.2M views</div></div>`);
+    history.replaceState(null, '', '/watch?v=demo');
+    const store = {};
+    window.chrome = {
+      runtime: {
+        getURL: (p) => p.startsWith('sidepanel/') ? '/tests/harness.html?overlay=1&theme=dark&nokey=1' : '/extension/' + p,
+        onMessage: { addListener() {} }
+      },
+      storage: { local: {  // persisted in localStorage so "remember position" can be tested across reloads
+        get: async (k) => ({ [k]: JSON.parse(localStorage.getItem('demo:' + k) || 'null') || undefined }),
+        set: async (o) => { for (const [k, v] of Object.entries(o)) localStorage.setItem('demo:' + k, JSON.stringify(v)); }
+      } }
+    };
+  </script>
+  <script src="/extension/content/overlay.js"></script>
+</body>
+</html>
