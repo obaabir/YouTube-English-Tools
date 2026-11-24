@@ -6,6 +6,8 @@ import { LookupError } from './providers/errors.js';
 import { getProvider } from './providers/index.js';
 import { getSettings } from './storage.js';
 import { cleanInput } from './util.js';
+import { geminiProvider } from './providers/gemini.js';
+import { buildFixPrompt, buildFillPrompt, parseFixReply, parseFillReply } from './audio.js';
 
 // ---------- client-side rate limit: 10 lookups / minute, 100 / hour ----------
 // Only lookups that would hit the network count; cached answers are free.
@@ -50,6 +52,51 @@ async function checkProviderPermission(settings) {
 }
 
 const str = (v, max) => cleanInput(typeof v === 'string' ? v : '', max);
+
+// ---------- audio backup (Gemini only): own limit, separate from word lookups ----------
+const AUDIO_LIMITS = [{ windowMs: 60_000, max: 6 }, { windowMs: 3_600_000, max: 150 }];
+let audioStamps = [];
+export function takeAudioToken(now = Date.now()) {
+  audioStamps = audioStamps.filter((t) => now - t < 3_600_000);
+  for (const { windowMs, max } of AUDIO_LIMITS) {
+    if (audioStamps.filter((t) => now - t < windowMs).length >= max) {
+      throw new LookupError('LOCAL_LIMIT', 'Audio backup is paused for a moment (too many requests).');
+    }
+  }
+  audioStamps.push(now);
+}
+
+const MAX_AUDIO_B64 = 3_000_000; // ≈ 2.2 MB of audio; a 20 s WebM/Opus clip is ~100 KB
+
+async function transcribeAudioChunk(msg) {
+  const settings = await getSettings();
+  if (settings.provider !== 'gemini' || !settings.apiKey) {
+    throw new LookupError('NEEDS_GEMINI', 'Audio backup needs a Google Gemini key (Settings → Google Gemini).');
+  }
+  const mode = msg.mode === 'fill' ? 'fill' : 'fix';
+  const mimeType = msg.mime === 'audio/webm' ? 'audio/webm' : null;
+  const data = typeof msg.data === 'string' && /^[A-Za-z0-9+/=]+$/.test(msg.data) ? msg.data : '';
+  const seconds = Number(msg.secs);
+  if (!mimeType || !data || data.length > MAX_AUDIO_B64 || !(seconds >= 1 && seconds <= 120)) {
+    throw new LookupError('BAD_INPUT', 'Invalid audio clip.');
+  }
+  let lines = [];
+  if (mode === 'fix') {
+    lines = (Array.isArray(msg.lines) ? msg.lines : []).slice(0, 30)
+      .map((l) => ({ id: Math.trunc(Number(l && l.id)), start: Math.round(Number(l && l.start) * 10) / 10, text: str(l && l.text, 500) }))
+      .filter((l) => Number.isFinite(l.id) && Number.isFinite(l.start) && l.text);
+    if (!lines.length) throw new LookupError('BAD_INPUT', 'No caption lines to fix.');
+  }
+  takeAudioToken();
+  const prompt = mode === 'fix' ? buildFixPrompt(lines, seconds) : buildFillPrompt(seconds);
+  const reply = await geminiProvider.transcribeAudio(settings, { data, mimeType }, prompt);
+  try {
+    if (mode === 'fix') return { lines: [...parseFixReply(reply, lines.map((l) => l.id))].map(([id, text]) => ({ id, text })) };
+    return { segments: parseFillReply(reply, seconds) };
+  } catch (err) {
+    throw new LookupError('BAD_RESPONSE', `Could not read the audio transcript (${err.message}).`);
+  }
+}
 
 /** Handle one request on a port opened by an extension page. */
 export function servePort(port) {
@@ -103,6 +150,8 @@ async function handle(msg, onBangla) {
       await checkProviderPermission(settings);
       return testConnection(settings);
     }
+    case 'audio':
+      return transcribeAudioChunk(msg);
     default:
       throw new LookupError('BAD_INPUT', 'Unknown request.');
   }

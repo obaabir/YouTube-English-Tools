@@ -99,3 +99,18 @@ tests/
 - **Web-accessible resources:** only `sidepanel/sidepanel.html` and `icons/logo.svg`, on youtube.com only.
 - **Caption fetching:** only `https://www.youtube.com/api/timedtext` URLs are ever fetched.
 - **Rate limit:** max 10 lookups/minute and 100/hour (cached answers don't count).
+
+## Audio backup (only when needed)
+YouTube's auto-generated captions censor swear words as `[ __ ]` (and sometimes drop them), and some
+videos have no captions at all. The audio backup fixes that, using a Google Gemini key:
+- **Censored captions** → only the lines containing `[ __ ]` are re-heard from the audio and replaced with
+  the exact spoken words (🎧 mark; the tooltip shows what YouTube's caption said).
+- **No captions** → the transcript is built from the audio while the video plays (new lines about every 20 s).
+- It is **off** otherwise, and switches itself off once every censored line is fixed.
+- How: the content script records the sound of the playing `<video>` element (`captureStream` +
+  `MediaRecorder`, ~20 s WebM/Opus clips, ~80 KB). Nothing is downloaded; ads, pauses and seeks are skipped.
+  The background sends each clip to Gemini (`generateContent`, inline `audio/webm`).
+- Gemini is told to write every word verbatim (no censoring) and to write `[unclear]` instead of guessing.
+- Results are cached per video. Own limit: 6 clips/minute, 150/hour. Turn it off in Settings → Audio backup.
+- Limits: works only while the video plays; words YouTube dropped without a `[ __ ]` mark can't be detected
+  in caption mode; DRM-protected videos (e.g. purchased movies) can't be captured.

@@ -1,5 +1,5 @@
-import { lookupWord, lookupSentence, translateExample } from '../lib/lookup-client.js';
-import { getVocab, addVocab, removeVocab, isSaved } from '../lib/storage.js';
+import { lookupWord, lookupSentence, translateExample, audioTranscribe } from '../lib/lookup-client.js';
+import { getVocab, addVocab, removeVocab, isSaved, cacheGet, cacheSet } from '../lib/storage.js';
 import { classifySelection, toCsv, formatTime } from '../lib/util.js';
 
 const { cueIndexAt } = globalThis.YTETCaptions;
@@ -61,6 +61,7 @@ async function attach() {
 
 function connect() {
   conn.gotMessage = false;
+  audioState.mode = null; // a (re)connected tab starts with audio off; it is re-requested below
   let port;
   try {
     port = chrome.tabs.connect(conn.tabId, { name: 'ytet-panel' });
@@ -95,6 +96,8 @@ function onTabMessage(msg) {
   conn.retries = 0;
   if (msg.type === 'state') renderVideo(msg.state);
   else if (msg.type === 'time') setActiveByTime(msg.t);
+  else if (msg.type === 'audioChunk') handleAudioChunk(msg);
+  else if (msg.type === 'audioError') { audioState.error = msg.message; updateAudioMode(); }
 }
 
 // ======================================================================
@@ -126,6 +129,10 @@ function renderVideo(state) {
   box.textContent = '';
   let [kind, text] = STATUS_TEXT[state.status] || ['err', state.message || 'Something went wrong.'];
   if (state.status === 'needs_cc') kind = 'warn';
+  if (FILL_STATUSES.includes(state.status) && audioPref) {
+    text = (state.status === 'no_captions' ? 'No captions for this video. ' : (state.message || '') + ' Meanwhile: ') +
+      'The transcript is built from the audio while the video plays (new lines about every 20 s).';
+  }
   if (text) {
     box.className = `notice ${kind}`;
     box.append(text);
@@ -146,6 +153,169 @@ function renderVideo(state) {
   }
 
   if (!sameCues) renderLines(state.status === 'ready' ? state.cues : []);
+  audioOnState(state);
+}
+
+// ======================================================================
+// Audio backup — used ONLY when needed:
+//   • fill: the video has no captions (or they could not be loaded) → transcript from the audio
+//   • fix:  YouTube's captions censored words ("[ __ ]") → only those lines are re-heard
+// Audio clips come from the content script; Gemini (in the background) transcribes them.
+// ======================================================================
+const FILL_STATUSES = ['no_captions', 'needs_cc'];
+let audioPref = true; // Settings → "Audio backup"
+const audioState = { videoId: null, mode: null, fill: [], fixes: {}, busy: 0, error: '', note: '' };
+const hasCensor = (t) => /\[\s*_+\s*\]/.test(t || '');
+const audioKey = (vid) => `audio:${vid}`;
+let pendingFillRender = false;
+
+async function loadAudioPref() {
+  try {
+    const { prefs } = await chrome.storage.local.get('prefs');
+    audioPref = !(prefs && prefs.audioBackup === false);
+  } catch {}
+}
+
+async function audioOnState(state) {
+  if (state.videoId !== audioState.videoId) { // new video: restore earlier audio results
+    Object.assign(audioState, { videoId: state.videoId, fill: [], fixes: {}, error: '', note: '' });
+    if (state.videoId) {
+      try {
+        const saved = await cacheGet(audioKey(state.videoId));
+        if (saved && audioState.videoId === state.videoId) {
+          audioState.fill = Array.isArray(saved.value.fill) ? saved.value.fill : [];
+          audioState.fixes = saved.value.fixes || {};
+        }
+      } catch {}
+    }
+  }
+  if (video.videoId !== state.videoId) return;
+  if (video.status === 'ready') applySavedFixes();
+  if (FILL_STATUSES.includes(video.status) && audioPref && audioState.fill.length) showFillTranscript();
+  updateAudioMode();
+}
+
+function applySavedFixes() {
+  video.cues.forEach((cue, i) => {
+    const fix = audioState.fixes[Math.round(cue.start * 1000)];
+    if (fix && !cue.audioFixed) {
+      cue.caption = cue.text;
+      cue.text = fix;
+      cue.audioFixed = true;
+      updateLineText(i);
+    }
+  });
+}
+
+function updateLineText(i) {
+  const cue = video.cues[i];
+  const el = lineEls[i];
+  if (!cue || !el) return;
+  const txt = el.querySelector('.txt');
+  txt.textContent = '';
+  txt.append(...withCensorMarks(cue.text));
+  el.classList.toggle('audio-fixed', !!cue.audioFixed);
+  el.title = cue.audioFixed ? `Exact words from the audio (Gemini).\nYouTube caption said: ${cue.caption}` : '';
+}
+
+function showFillTranscript() {
+  if (hoverLines) { pendingFillRender = true; return; } // don't move lines under the mouse
+  pendingFillRender = false;
+  video.cues = audioState.fill;
+  renderLines(video.cues);
+  lineEls.forEach((el) => { el.classList.add('audio-line'); el.title = 'Transcribed from the audio (Gemini)'; });
+}
+$('lines').addEventListener('mouseleave', () => { if (pendingFillRender) showFillTranscript(); });
+
+function updateAudioMode() {
+  let mode = null;
+  if (audioPref && video.videoId && !audioState.error) {
+    if (FILL_STATUSES.includes(video.status)) mode = 'fill';
+    else if (video.status === 'ready' &&
+      video.cues.some((c) => hasCensor(c.text) && !c.audioFixed && (c.audioTries || 0) < 2)) mode = 'fix';
+  }
+  if (mode !== audioState.mode) {
+    audioState.mode = mode;
+    send({ type: 'audio', on: !!mode });
+  }
+  renderAudioChip();
+}
+
+function renderAudioChip() {
+  const chip = $('audioChip');
+  let text = '';
+  if (audioState.error) text = `🎧 ${audioState.error}`;
+  else if (audioState.mode === 'fill') text = audioState.busy ? '🎧 Transcribing the audio…' : '🎧 Listening… (plays → new lines every ~20 s)';
+  else if (audioState.mode === 'fix') text = audioState.busy ? '🎧 Recovering censored words from the audio…' : '🎧 Censored words will be filled in from the audio as the video plays';
+  if (audioState.note && !audioState.error) text += ` · ${audioState.note}`;
+  chip.textContent = text;
+  chip.hidden = !text;
+  chip.classList.toggle('err', !!audioState.error);
+}
+
+function saveAudio() {
+  if (!audioState.videoId) return;
+  cacheSet(audioKey(audioState.videoId), { fill: audioState.fill.slice(-2000), fixes: audioState.fixes }).catch(() => {});
+}
+
+function onAudioError(err) {
+  if (err.code === 'NEEDS_GEMINI' || err.code === 'AUTH' || err.code === 'PERMISSION') {
+    audioState.error = err.message;        // permanent until settings change
+    audioState.note = '';
+  } else {
+    audioState.note = err.message;         // temporary (busy, limit, network): keep listening
+  }
+}
+
+function handleAudioChunk(c) {
+  if (!audioState.mode || !c || c.videoId !== video.videoId || !(c.t1 > c.t0) || !(c.secs > 0)) return;
+  const scale = c.secs / (c.t1 - c.t0); // video seconds → audio seconds (playback speed)
+  const done = () => { audioState.busy--; updateAudioMode(); };
+  if (audioState.mode === 'fix') {
+    const targets = [];
+    video.cues.forEach((cue, i) => {
+      if (cue.audioFixed || !hasCensor(cue.text) || (cue.audioTries || 0) >= 2) return;
+      const overlap = Math.min(cue.end, c.t1) - Math.max(cue.start, c.t0);
+      if (overlap > 0 && overlap >= 0.5 * Math.max(0.5, cue.end - cue.start)) targets.push(i);
+    });
+    if (!targets.length) return;
+    targets.forEach((i) => { video.cues[i].audioTries = (video.cues[i].audioTries || 0) + 1; });
+    audioState.busy++;
+    renderAudioChip();
+    const cuesRef = video.cues;
+    audioTranscribe({
+      mode: 'fix', data: c.data, mime: c.mime, secs: c.secs,
+      lines: targets.map((i) => ({ id: i, start: Math.max(0, (cuesRef[i].start - c.t0) * scale), text: cuesRef[i].text }))
+    }).then((res) => {
+      audioState.note = '';
+      if (cuesRef !== video.cues) return; // video changed meanwhile
+      for (const { id, text } of res.lines || []) {
+        const cue = video.cues[id];
+        if (!cue || cue.audioFixed || !text || text === cue.text) continue;
+        cue.caption = cue.text;
+        cue.text = text;
+        cue.audioFixed = true;
+        updateLineText(id);
+        audioState.fixes[Math.round(cue.start * 1000)] = text;
+      }
+      saveAudio();
+    }).catch(onAudioError).finally(done);
+  } else {
+    audioState.busy++;
+    renderAudioChip();
+    const vid = c.videoId;
+    audioTranscribe({ mode: 'fill', data: c.data, mime: c.mime, secs: c.secs }).then((res) => {
+      audioState.note = '';
+      if (vid !== audioState.videoId) return;
+      const segs = (res.segments || []).map((s) => ({ start: c.t0 + s.start / scale, text: s.text, audio: true }));
+      const keep = audioState.fill.filter((x) => x.start < c.t0 - 0.2 || x.start >= c.t1); // replace this window
+      const all = [...keep, ...segs].sort((a, b) => a.start - b.start);
+      all.forEach((x, k) => { x.end = all[k + 1] ? Math.min(all[k + 1].start, x.start + 8) : x.start + 4; });
+      audioState.fill = all;
+      saveAudio();
+      if (FILL_STATUSES.includes(video.status)) showFillTranscript();
+    }).catch(onAudioError).finally(done);
+  }
 }
 
 /**
@@ -619,6 +789,10 @@ if (OVERLAY) {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.vocab) renderVocab();
+  if (changes.prefs || changes.settings) { // audio backup switch or a new key
+    audioState.error = '';
+    loadAudioPref().then(updateAudioMode);
+  }
 });
 
 chrome.tabs.onActivated.addListener((info) => { if (!OVERLAY && info.windowId === windowId) attach(); });
@@ -632,6 +806,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 
 (async function init() {
   windowId = (await chrome.windows.getCurrent()).id;
+  await loadAudioPref();
   renderVocab();
   attach();
 })();

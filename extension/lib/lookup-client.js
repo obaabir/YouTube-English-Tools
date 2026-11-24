@@ -44,3 +44,5 @@ export const lookupWord = (text, context) => call({ op: 'word', text, context })
 export const lookupSentence = (text, onBangla) => call({ op: 'sentence', text }, onBangla);
 export const translateExample = (term, data) => call({ op: 'example', term, data });
 export const testConnection = (settings) => call({ op: 'test', settings });
+/** Audio backup: {mode:'fix'|'fill', data (base64 WebM), mime, secs, lines?} → {lines} | {segments} */
+export const audioTranscribe = (payload) => call({ op: 'audio', ...payload });

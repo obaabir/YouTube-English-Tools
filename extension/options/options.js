@@ -72,6 +72,8 @@ async function load() {
   els.noKey.hidden = !!s.apiKey;
   refreshProviderUi();
   els.cacheInfo.textContent = `${await cacheCount()} cached lookups`;
+  const { prefs } = await chrome.storage.local.get('prefs');
+  $('audioBackup').checked = !(prefs && prefs.audioBackup === false);
 }
 
 els.provider.addEventListener('change', refreshProviderUi);
@@ -101,6 +103,11 @@ $('test').addEventListener('click', async () => {
   } catch (err) {
     setStatus(err.message, 'err');
   }
+});
+
+$('audioBackup').addEventListener('change', async (e) => {
+  const { prefs } = await chrome.storage.local.get('prefs');
+  await chrome.storage.local.set({ prefs: { ...(prefs || {}), audioBackup: e.target.checked } });
 });
 
 $('clearCache').addEventListener('click', async () => {

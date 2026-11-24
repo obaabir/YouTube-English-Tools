@@ -87,6 +87,19 @@ function makeChrome(win) {
 // Canned Anthropic reply so lookups render without a real key/network.
 function fakeFetch(url, init = {}) {
   const respond = (o, status = 200) => Promise.resolve(new Response(JSON.stringify(o), { status }));
+  if (String(url).includes(':generateContent')) { // Gemini audio backup (native API)
+    const body = JSON.parse(init.body);
+    const prompt = body.contents[0].parts[1].text;
+    log.push({ fetch: url, audioBytes: body.contents[0].parts[0].inlineData.data.length, mode: prompt.includes('"segments"') ? 'fill' : 'fix' });
+    let text;
+    if (prompt.includes('"segments"')) {
+      text = JSON.stringify({ segments: [{ start: 0.5, text: 'So how come you never said anything?' }, { start: 4, text: 'What the hell is that?' }] });
+    } else {
+      const lines = JSON.parse(prompt.split('Lines: ')[1].split('\n')[0]);
+      text = JSON.stringify({ lines: lines.map((l) => ({ id: l.id, text: l.text.replace(/\[ __ \]/g, 'hell') })) });
+    }
+    return respond({ candidates: [{ content: { parts: [{ text }] } }] });
+  }
   if (String(url).includes('dictionaryapi.dev')) {
     log.push({ fetch: url });
     return respond([{ word: 'waiting', meanings: [{ partOfSpeech: 'verb', definitions: [
@@ -118,7 +131,8 @@ function fakeAi(init) {
 
 window.setupPanel = (withKey) => {
   for (const k of Object.keys(store)) delete store[k];
-  if (withKey) store.settings = { provider: 'anthropic', apiKey: 'test-key', model: '', baseUrl: '' };
+  const gemini = new URLSearchParams(location.search).has('gemini');
+  if (withKey) store.settings = { provider: gemini ? 'gemini' : 'anthropic', apiKey: 'test-key', model: '', baseUrl: '' };
   // Load panel HTML with chrome mock injected before its scripts.
   fetch('../extension/sidepanel/sidepanel.html').then((r) => r.text()).then((html) => {
     const inject = '<base href="/extension/sidepanel/"><script>window.chrome = parent.makeChromeFor(window); window.fetch = parent.fakeFetch;' +

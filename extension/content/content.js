@@ -161,8 +161,93 @@
     if (state.status === 'needs_cc' && ports.size) load();
   }
 
+  // ---------- audio backup ----------
+  // Only switched on by the panel when it is needed (no captions, or censored "[ __ ]" lines).
+  // Records the sound of the playing video element itself in ~20 s WebM/Opus clips and hands
+  // each clip to the panel. Nothing is downloaded; ads, pauses and seeks are skipped.
+  const CHUNK_MS = 20000;
+  const audio = { on: false, rec: null, meta: null, timer: null, stream: null, streamEl: null };
+  const isAd = () => {
+    const p = document.getElementById('movie_player');
+    return !!(p && p.classList.contains('ad-showing'));
+  };
+  function audioStream(v) {
+    if (audio.streamEl !== v || !audio.stream || !audio.stream.active) {
+      audio.stream = v.captureStream ? v.captureStream() : null;
+      audio.streamEl = v;
+    }
+    return audio.stream;
+  }
+  const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+  function startChunk() {
+    const v = mainVideo();
+    if (!audio.on || audio.rec || !v || v.paused || v.ended || isAd() || !ports.size) return;
+    let track;
+    try {
+      const s = audioStream(v);
+      track = s && s.getAudioTracks()[0];
+    } catch {
+      track = null;
+    }
+    if (!track || typeof MediaRecorder === 'undefined') {
+      post({ type: 'audioError', message: 'This video\'s sound cannot be captured.' });
+      audio.on = false;
+      return;
+    }
+    const parts = [];
+    let rec;
+    try {
+      rec = new MediaRecorder(new MediaStream([track]), { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 32000 });
+    } catch {
+      post({ type: 'audioError', message: 'Audio recording is not supported here.' });
+      audio.on = false;
+      return;
+    }
+    const meta = { t0: v.currentTime, t1: v.currentTime, wall0: performance.now(), discard: false, videoId: state.videoId };
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+    rec.onstop = async () => {
+      const secs = (performance.now() - meta.wall0) / 1000;
+      if (!meta.discard && secs >= 2 && meta.t1 > meta.t0 && meta.videoId === state.videoId) {
+        try {
+          const data = await blobToBase64(new Blob(parts, { type: 'audio/webm' }));
+          post({ type: 'audioChunk', videoId: meta.videoId, t0: meta.t0, t1: meta.t1, secs, mime: 'audio/webm', data });
+        } catch {}
+      }
+      startChunk(); // continue with the next clip if still playing
+    };
+    audio.rec = rec;
+    audio.meta = meta;
+    rec.start();
+    audio.timer = setTimeout(() => stopChunk(false), CHUNK_MS);
+  }
+  function stopChunk(discard) {
+    clearTimeout(audio.timer);
+    const rec = audio.rec;
+    if (!rec) return;
+    const v = mainVideo();
+    audio.meta.t1 = v ? v.currentTime : audio.meta.t0;
+    audio.meta.discard = discard || isAd();
+    audio.rec = null;
+    try { rec.stop(); } catch {}
+  }
+  function setAudio(on) {
+    audio.on = !!on;
+    if (audio.on) startChunk(); else stopChunk(false);
+  }
+  document.addEventListener('play', (e) => { if (e.target === mainVideo()) startChunk(); }, true);
+  document.addEventListener('pause', (e) => { if (e.target === mainVideo()) stopChunk(false); }, true);
+  document.addEventListener('ended', (e) => { if (e.target === mainVideo()) stopChunk(false); }, true);
+  document.addEventListener('seeking', (e) => { if (e.target === mainVideo()) stopChunk(true); }, true);
+  document.addEventListener('seeked', (e) => { if (e.target === mainVideo()) startChunk(); }, true);
+
   // ---------- navigation (YouTube is a single-page app) ----------
   document.addEventListener('yt-navigate-finish', () => {
+    stopChunk(true);
     if (ports.size) load(); else stale = true;
   });
 
@@ -180,8 +265,11 @@
         load();
       } else if (msg.type === 'enableCC') {
         enableCC();
+      } else if (msg.type === 'audio') {
+        setAudio(msg.on === true);
       }
     });
+    port.onDisconnect.addListener(() => { if (!ports.size) setAudio(false); });
     if (stale || state.videoId !== currentVideoId() || state.status === 'error') load();
     else port.postMessage({ type: 'state', state });
     sendTime();

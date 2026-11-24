@@ -17,6 +17,8 @@
     #status.ok { color: var(--ok); }
     #status.err { color: var(--err-fg); }
     .notice { margin-top: 12px; }
+    label.check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+    label.check input { width: auto; }
   </style>
 </head>
 <body>
@@ -54,6 +56,14 @@
     <button id="save" class="primary">Save</button>
     <button id="test">Test connection</button>
     <span id="status"></span>
+  </div>
+
+  <h2>Audio backup</h2>
+  <label class="check"><input id="audioBackup" type="checkbox"> Use the video's audio when captions are missing or censored</label>
+  <div class="hint">
+    Only used when needed: if a video has no captions, a transcript is built from the audio while it plays;
+    if YouTube's captions hide a word as “[ __ ]”, only those lines are re-heard. Needs a Google Gemini key.
+    While active, short audio clips (about 20 s) of the playing video are sent to Google Gemini.
   </div>
 
   <h2>Your data</h2>

@@ -241,3 +241,49 @@ test('captions keep every spoken line: censor marks, repeats, sound tags, slang'
   // Text sent for lookups keeps the words and the censor mark (only HTML tags are removed).
   assert.equal(cleanInput("What the [ __ ] is that? Asshole!"), "What the [ __ ] is that? Asshole!");
 });
+
+// ---------- audio backup ----------
+import { buildFixPrompt, buildFillPrompt, parseFixReply, parseFillReply } from '../extension/lib/audio.js';
+
+test('audio prompts demand verbatim, uncensored words and [unclear] instead of guesses', () => {
+  const p = buildFixPrompt([{ id: 3, start: 2.5, text: 'Indians don\'t do this [ __ ]' }], 20);
+  assert.match(p, /swear words/); assert.match(p, /\[unclear\]/); assert.match(p, /Never invent/);
+  assert.match(p, /"id":3/);
+  assert.match(buildFillPrompt(20), /"segments"/);
+});
+
+test('parseFixReply keeps only requested ids; parseFillReply clamps and sorts', () => {
+  const fix = parseFixReply('{"lines":[{"id":3,"text":"Indians don\'t do this shit"},{"id":9,"text":"x"}]}', [3]);
+  assert.deepEqual([...fix], [[3, "Indians don't do this shit"]]);
+  const fill = parseFillReply('```json\n{"segments":[{"start":12,"text":"b"},{"start":-3,"text":"a"},{"start":99,"text":"c"},{"start":"x","text":"bad"}]}\n```', 20);
+  assert.deepEqual(fill, [{ start: 0, text: 'a' }, { start: 12, text: 'b' }, { start: 20, text: 'c' }]);
+});
+
+test('Gemini audio request: native generateContent, inline WebM, x-goog-api-key, JSON output', async () => {
+  let req;
+  globalThis.fetch = async (url, init) => {
+    req = { url, headers: init.headers, body: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"segments":[]}' }] } }] }), { status: 200 });
+  };
+  const out = await geminiProvider.transcribeAudio({ apiKey: 'k', model: '' }, { data: 'AAAA', mimeType: 'audio/webm' }, 'P');
+  assert.equal(out, '{"segments":[]}');
+  assert.equal(req.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+  assert.equal(req.headers['x-goog-api-key'], 'k');
+  assert.deepEqual(req.body.contents[0].parts[0], { inlineData: { mimeType: 'audio/webm', data: 'AAAA' } });
+  assert.equal(req.body.generationConfig.responseMimeType, 'application/json');
+});
+
+test('audio backup: own rate limit (6/min) and Gemini-only', async () => {
+  const { takeAudioToken, servePort } = await import('../extension/lib/lookup-service.js');
+  const t = 5_000_000;
+  for (let i = 0; i < 6; i++) takeAudioToken(t + i);
+  assert.throws(() => takeAudioToken(t + 10), (e) => e.code === 'LOCAL_LIMIT');
+  // No Gemini key → clear NEEDS_GEMINI error over the port.
+  globalThis.chrome.storage.local.get = async () => ({ settings: { provider: 'anthropic', apiKey: 'x' } });
+  const replies = [];
+  const listeners = [];
+  servePort({ onMessage: { addListener: (f) => listeners.push(f) }, postMessage: (m) => replies.push(m) });
+  await listeners[0]({ op: 'audio', mode: 'fix', mime: 'audio/webm', data: 'AAAA', secs: 20, lines: [{ id: 1, start: 0, text: 'a [ __ ]' }] });
+  assert.equal(replies[0].type, 'error');
+  assert.equal(replies[0].code, 'NEEDS_GEMINI');
+});
