@@ -44,23 +44,60 @@ async function run(kind, text) {
   return { data, cached: false };
 }
 
+const wordInContextPrompt = (term, context) => `Word or phrase: "${term}"
+It appears in this caption text from a YouTube video: "${context}"
+Explain it ONLY as it is used in this text (ignore its other meanings).
+
+Return JSON exactly in this shape:
+{"term": "<base form>", "partOfSpeech": "<noun, verb, adjective, phrasal verb, idiom, …>", "meaning": "<short meaning in simple English, as used here>", "example": "<one new simple example sentence with the same meaning>", "bangla": "<Bangla meaning as used here, a few words>", "exampleBangla": "<Bangla translation of the example>"}`;
+
+const SOFT_AI_ERRORS = ['BUSY', 'RATE_LIMIT', 'TIMEOUT', 'NETWORK', 'BAD_RESPONSE', 'REFUSAL'];
+
 /**
- * Word / short phrase: Free Dictionary (meaning, example) + MyMemory (Bangla). No key needed.
- * If the dictionary has no entry (e.g. some phrases) and a Gemini key is set, the AI explains it.
+ * Word / short phrase.
+ * • With an AI key and the caption context: ONE fast AI call that explains the word as used in
+ *   that sentence (meaning, example, Bangla, Bangla of the example). Cached per word + context.
+ * • Otherwise (or if the AI is busy): Free Dictionary + MyMemory (general meaning, no key).
+ * The Bangla of a dictionary example is filled in afterwards with translateExample(), so the
+ * main result appears without waiting for it.
  */
-export async function lookupWord(term) {
-  const result = await lookupWordCore(term);
-  const d = result.data;
-  // Bangla translation of the example sentence (MyMemory, no key). Added to the cached entry.
-  if (d.example && !d.exampleBangla) {
+export async function lookupWord(term, context = '') {
+  const settings = await getSettings();
+  let aiNote = '';
+  if (settings.apiKey && context) {
+    const key = `wc:${normalizeKey(term)}|${normalizeKey(context)}`;
+    const cached = await cacheGet(key);
+    if (cached) return { data: cached.value, cached: true };
     try {
-      d.exampleBangla = await translateToBangla(d.example);
-      if (d.meaning && d.bangla) await cacheSet(`w:${normalizeKey(term)}`, d);
-    } catch {
-      // Optional extra; the main result is still shown.
+      const reply = await getProvider(settings.provider).complete(settings, SYSTEM, wordInContextPrompt(term, context));
+      let data;
+      try {
+        data = { ...validateWord(extractJson(reply), term), contextual: true };
+      } catch (err) {
+        throw new LookupError('BAD_RESPONSE', `Could not understand the AI reply (${err.message}).`);
+      }
+      await cacheSet(key, data);
+      return { data, cached: false };
+    } catch (err) {
+      if (!SOFT_AI_ERRORS.includes(err.code)) throw err;
+      aiNote = 'AI is busy, so this is the general dictionary meaning (not checked against the sentence).';
     }
   }
-  return result;
+  const result = await lookupWordCore(term);
+  const note = aiNote || (!settings.apiKey
+    ? 'General dictionary meaning. Add a free Gemini key in Settings to get the meaning in this sentence.' : '');
+  return { ...result, data: { ...result.data, contextNote: note } };
+}
+
+/** Bangla of the example sentence (MyMemory). Called after the result is already on screen. */
+export async function translateExample(term, data) {
+  const bn = await translateToBangla(data.example);
+  if (data.meaning && data.bangla && !data.contextual) {
+    const key = `w:${normalizeKey(term)}`;
+    const cached = await cacheGet(key);
+    if (cached) await cacheSet(key, { ...cached.value, exampleBangla: bn });
+  }
+  return bn;
 }
 
 async function lookupWordCore(term) {

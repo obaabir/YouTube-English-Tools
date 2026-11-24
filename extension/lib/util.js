@@ -41,7 +41,8 @@ export function validateWord(obj, term) {
     partOfSpeech: str(obj.partOfSpeech),
     meaning: str(obj.meaning),
     example: str(obj.example),
-    bangla: str(obj.bangla)
+    bangla: str(obj.bangla),
+    exampleBangla: str(obj.exampleBangla)
   };
   if (!out.meaning) throw new Error('Reply is missing the meaning');
   return out;

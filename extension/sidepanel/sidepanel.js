@@ -1,4 +1,4 @@
-import { lookupWord, lookupSentence } from '../lib/lookup.js';
+import { lookupWord, lookupSentence, translateExample } from '../lib/lookup.js';
 import { getVocab, addVocab, removeVocab, isSaved } from '../lib/storage.js';
 import { classifySelection, toCsv, formatTime } from '../lib/util.js';
 
@@ -340,12 +340,25 @@ async function runLookup(sel) {
   body.textContent = '';
   add(body, h('div', { class: 'headline' }, sel.text), h('div', { class: 'muted small' }, 'Looking up…'));
   try {
-    const { data, cached } = sel.mode === 'word' ? await lookupWord(sel.text) : await lookupSentence(sel.text);
+    const { data, cached } = sel.mode === 'word'
+      ? await lookupWord(sel.text, contextFor(sel.cueIndex))
+      : await lookupSentence(sel.text);
     if (token !== lookupToken) return;
     body.textContent = '';
     if (sel.mode === 'word') await renderWord(body, data, sel);
     else await renderSentence(body, data, sel);
     if (cached) add(body, h('div', { class: 'muted small' }, 'From cache'));
+    // Dictionary results: fill in the Bangla of the example afterwards (result is already visible).
+    if (sel.mode === 'word' && data.example && !data.exampleBangla) {
+      translateExample(sel.text, data).then((bn) => {
+        if (token !== lookupToken || !bn) return;
+        const slot = body.querySelector('[data-exbn]');
+        if (slot) { slot.querySelector('.value').textContent = bn; slot.classList.remove('pending'); }
+      }).catch(() => {
+        const slot = body.querySelector('[data-exbn]');
+        if (slot) slot.remove();
+      });
+    }
   } catch (err) {
     if (token !== lookupToken) return;
     body.textContent = '';
@@ -369,6 +382,14 @@ function field(label, value, cls) {
 function row(label, value, cls = '') {
   if (!value) return null;
   return h('div', { class: 'row' }, h('span', { class: 'label' }, label), h('div', { class: `value ${cls}` }, value));
+}
+
+/** Caption text around a line (previous + current + next) so a word is explained in context. */
+function contextFor(i) {
+  if (!Number.isInteger(i) || i < 0 || !video.cues[i]) return '';
+  return [i - 1, i, i + 1]
+    .map((k) => video.cues[k] && video.cues[k].text)
+    .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 400);
 }
 
 function sourceInfo(sel) {
@@ -395,12 +416,17 @@ async function renderWord(body, d, sel) {
     // 1. word (bold)  2. meaning  3. example  4. Bangla of the word  5. Bangla of the example
     h('h3', {}, d.term, d.partOfSpeech ? h('span', { class: 'badge' }, d.partOfSpeech) : null,
       h('span', { class: 'spacer' }), await saveButton(item)),
-    row('Meaning', d.meaning),
+    row(d.contextual ? 'Meaning (in this sentence)' : 'Meaning', d.meaning),
     row('Example', d.example, 'ex'),
     row('বাংলা', d.bangla, 'bn'),
-    row('উদাহরণ (বাংলা)', d.exampleBangla, 'bn'),
+    d.exampleBangla
+      ? row('উদাহরণ (বাংলা)', d.exampleBangla, 'bn')
+      : d.example
+        ? h('div', { class: 'row pending', 'data-exbn': '' }, h('span', { class: 'label' }, 'উদাহরণ (বাংলা)'), h('div', { class: 'value bn muted' }, '…'))
+        : null,
     d.banglaError ? h('div', { class: 'muted small' }, d.banglaError) : null,
-    d.note ? h('div', { class: 'muted small' }, d.note) : null
+    d.note ? h('div', { class: 'muted small' }, d.note) : null,
+    d.contextNote ? h('div', { class: 'muted small' }, d.contextNote) : null
   );
 }
 

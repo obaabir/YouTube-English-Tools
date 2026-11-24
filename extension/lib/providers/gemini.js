@@ -46,8 +46,13 @@ export const geminiProvider = {
 const FREE_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Speed: gemini-3.8-flash thinks at "medium" by default; "low" is its fastest documented level.
+// gemini-3.5-flash-lite already defaults to "minimal" (fastest), so nothing is sent for it.
+const FAST_REASONING = { 'gemini-3.8-flash': 'low' };
+
 async function completeOnce(apiKey, model, system, user) {
-  const settings = { apiKey, model, baseUrl: BASE_URL };
+  const effort = FAST_REASONING[model];
+  const settings = { apiKey, model, baseUrl: BASE_URL, extraBody: effort ? { reasoning_effort: effort } : undefined };
   try {
     // Documented way for this endpoint: Authorization: Bearer <key>.
     return await openaiProvider.complete(settings, system, user);

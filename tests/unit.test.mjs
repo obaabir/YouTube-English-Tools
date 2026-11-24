@@ -163,3 +163,16 @@ test('Gemini gives a clear BUSY error when every model is busy', async () => {
   mockFetch([busy, busy, busy, busy]);
   await assert.rejects(geminiProvider.complete({ apiKey: 'k', model: '' }, 's', 'u'), (e) => e.code === 'BUSY');
 });
+
+test('Gemini asks gemini-3.8-flash for low reasoning; flash-lite gets no extra param', async () => {
+  const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });
+  };
+  await geminiProvider.complete({ apiKey: 'k', model: 'gemini-3.8-flash' }, 's', 'u');
+  await geminiProvider.complete({ apiKey: 'k', model: '' }, 's', 'u');
+  assert.equal(bodies[0].reasoning_effort, 'low');
+  assert.equal(bodies[1].model, 'gemini-3.5-flash-lite');
+  assert.equal('reasoning_effort' in bodies[1], false);
+});

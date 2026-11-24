@@ -9,7 +9,7 @@ export const openaiProvider = {
   keyHint: 'Your provider’s API key. Set the model name (required) and Base URL if not OpenAI.',
   origin: 'https://api.openai.com/',
 
-  async complete({ apiKey, model, baseUrl, authHeaders }, system, user) {
+  async complete({ apiKey, model, baseUrl, authHeaders, extraBody }, system, user) {
     if (!model) throw new LookupError('NO_KEY', 'Set a model name for the OpenAI-compatible provider in Settings.');
     const root = (baseUrl || this.defaultBaseUrl).replace(/\/+$/, '');
     const data = await postJson(
@@ -20,7 +20,8 @@ export const openaiProvider = {
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user }
-        ]
+        ],
+        ...(extraBody || {})
       }
     );
     const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
