@@ -254,3 +254,10 @@ button.link { border: none; background: none; padding: 0; text-decoration: under
 :root.overlay .result h4 { color: var(--muted); }
 :root.overlay .item { border-top-color: var(--border); }
 :root.overlay .stubs { border-top-color: var(--border); }
+
+/* "[ __ ]" = a word YouTube's own captions censored (kept as-is, just marked) */
+.line .censored {
+  display: inline-block; padding: 0 4px; margin: 0 1px; border-radius: 4px; cursor: help;
+  background: rgba(225, 29, 46, .08); color: var(--accent); font-weight: 600; letter-spacing: .02em;
+  border: 1px dashed rgba(225, 29, 46, .35); line-height: 1.35;
+}

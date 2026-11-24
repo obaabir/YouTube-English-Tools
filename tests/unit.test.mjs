@@ -222,3 +222,22 @@ test('rate limit: 10 per minute, 100 per hour', async () => {
   await assert.rejects(takeRateToken(t + 20 * 61_000), (e) => e.code === 'LOCAL_LIMIT');
   await takeRateToken(t + 3_700_000 + 61_000 * 9); // an hour later it frees up
 });
+
+// ---------- complete, uncensored transcript (nothing dropped by our code) ----------
+test('captions keep every spoken line: censor marks, repeats, sound tags, slang', () => {
+  const j = { events: [
+    { tStartMs: 0, dDurationMs: 999999 },                                   // timing-only entry (no words)
+    { tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: 'Valentino,' }, { utf8: " I'll" }, { utf8: ' [ __ ]' }, { utf8: ' you.' }] },
+    { tStartMs: 3000, dDurationMs: 2000, segs: [{ utf8: 'no no no no' }] },
+    { tStartMs: 5000, dDurationMs: 2000, segs: [{ utf8: 'no no no no' }] },
+    { tStartMs: 7000, dDurationMs: 2000, segs: [{ utf8: "Oh [ __ ] [laughter] gonna jerk off, ain't it" }] },
+    { tStartMs: 7500, dDurationMs: 100, aAppend: 1, segs: [{ utf8: '\n' }] }
+  ] };
+  const cues = C.parseJson3(j);
+  assert.deepEqual(cues.map((c) => c.text), [
+    "Valentino, I'll [ __ ] you.", 'no no no no', 'no no no no', "Oh [ __ ] [laughter] gonna jerk off, ain't it"
+  ]);
+  assert.deepEqual(cues.map((c) => c.start), [1, 3, 5, 7]); // original order and timestamps
+  // Text sent for lookups keeps the words and the censor mark (only HTML tags are removed).
+  assert.equal(cleanInput("What the [ __ ] is that? Asshole!"), "What the [ __ ] is that? Asshole!");
+});

@@ -148,6 +148,23 @@ function renderVideo(state) {
   if (!sameCues) renderLines(state.status === 'ready' ? state.cues : []);
 }
 
+/**
+ * YouTube's auto-generated captions replace swear words with "[ __ ]" before they reach us.
+ * Keep that text exactly as it is (nothing is guessed or invented), but mark it clearly.
+ */
+const CENSOR_MARK = /\[\s*_+\s*\]/g;
+function withCensorMarks(text) {
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(CENSOR_MARK)) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    parts.push(h('span', { class: 'censored', title: 'This word was censored by YouTube\'s captions (not by this extension). The original word is not available.' }, m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
 function renderLines(cues) {
   const wrap = $('lines');
   wrap.textContent = '';
@@ -157,7 +174,7 @@ function renderLines(cues) {
   lineEls = cues.map((c, i) => {
     const el = h('div', { class: 'line', 'data-i': i },
       h('button', { class: 'ts', 'data-ts': formatTime(c.start), title: 'Play from here', 'aria-label': `Seek to ${formatTime(c.start)}` }),
-      h('span', { class: 'txt' }, c.text),
+      h('span', { class: 'txt' }, withCensorMarks(c.text)),
       h('button', { class: 'pick', type: 'button', title: 'Add this line to the selection', 'aria-label': 'Add line to selection' }));
     frag.append(el);
     return el;
