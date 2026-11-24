@@ -1,20 +1,25 @@
 {
   "manifest_version": 3,
   "name": "YouTube English Tools",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Learn English from YouTube captions: synced transcript, word & sentence explanations with Bangla, and a saved vocabulary list.",
   "minimum_chrome_version": "116",
-  "permissions": ["sidePanel", "storage"],
+  "permissions": ["storage"],
   "host_permissions": [
     "https://www.youtube.com/*",
-    "https://api.anthropic.com/*",
-    "https://api.openai.com/*",
     "https://generativelanguage.googleapis.com/*",
     "https://api.dictionaryapi.dev/*",
     "https://api.mymemory.translated.net/*"
   ],
-  "optional_host_permissions": ["https://*/*"],
-  "background": { "service_worker": "background.js" },
+  "optional_host_permissions": [
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://*/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "background": { "service_worker": "background.js", "type": "module" },
   "options_page": "options/options.html",
   "action": {
     "default_title": "YouTube English Tools",
@@ -36,7 +41,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["sidepanel/*", "lib/*", "icons/*"],
+      "resources": ["sidepanel/sidepanel.html", "icons/logo.svg"],
       "matches": ["https://www.youtube.com/*"]
     }
   ]

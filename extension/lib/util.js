@@ -1,5 +1,28 @@
 // Pure helpers (no chrome.* APIs) so they can be unit-tested in Node.
 
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+/** Text going OUT to an API: strip HTML tags and control characters, collapse spaces, max 500 chars. */
+export function cleanInput(text, max = 500) {
+  return String(text == null ? '' : text)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(CONTROL_CHARS, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+/** Text coming BACK from an API: same cleaning (it is also only ever shown via textContent). */
+export function cleanOutput(text, max = 2000) {
+  return cleanInput(text, max);
+}
+
+/** CSV/Excel formula-injection guard: cells starting with = + - @ (or tab/CR) get a leading '. */
+export function csvSafe(value) {
+  const s = value == null ? '' : String(value);
+  return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+}
+
 /** Normalise text for cache keys: lowercase, single spaces, trim edge punctuation. */
 export function normalizeKey(text) {
   return String(text || '')
@@ -32,7 +55,7 @@ export function extractJson(text) {
   return JSON.parse(s.slice(start, end + 1));
 }
 
-const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
+const str = (v) => (v == null ? '' : cleanOutput(v));
 const TYPES = ['phrasal verb', 'idiom', 'vocabulary'];
 
 export function validateWord(obj, term) {
@@ -77,7 +100,7 @@ export function toCsv(rows, columns) {
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [columns.map((c) => esc(c.label)).join(',')];
-  for (const r of rows) lines.push(columns.map((c) => esc(r[c.key])).join(','));
+  for (const r of rows) lines.push(columns.map((c) => esc(csvSafe(r[c.key]))).join(','));
   return '﻿' + lines.join('\r\n') + '\r\n';
 }
 

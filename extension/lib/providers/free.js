@@ -2,6 +2,7 @@
 //   • Free Dictionary API (dictionaryapi.dev) → English meaning + example
 //   • MyMemory (mymemory.translated.net)      → Bangla translation (anonymous limit ~5000 chars/day)
 import { LookupError } from './errors.js';
+import { cleanOutput } from '../util.js';
 
 async function getJson(url, timeoutMs = 15000) {
   const ctrl = new AbortController();
@@ -29,10 +30,10 @@ export function parseDictionary(data, word) {
   const allDefs = meanings.flatMap((m) => m.definitions || []);
   const example = (defs.find((d) => d.example) || allDefs.find((d) => d.example) || {}).example || '';
   return {
-    term: data[0].word || word,
-    partOfSpeech: first.partOfSpeech || '',
-    meaning: (defs[0].definition || '').trim(),
-    example: example.trim()
+    term: cleanOutput(data[0].word || word, 100),
+    partOfSpeech: cleanOutput(first.partOfSpeech || '', 40),
+    meaning: cleanOutput(defs[0].definition || ''),
+    example: cleanOutput(example)
   };
 }
 
@@ -59,7 +60,7 @@ export function parseMyMemory(status, data) {
   if (status !== 200 || Number(data && data.responseStatus) !== 200 || !text) {
     throw new LookupError('HTTP', `Translation error: ${(data && data.responseDetails) || 'HTTP ' + status}`);
   }
-  return decodeEntities(text).trim();
+  return cleanOutput(decodeEntities(text));
 }
 
 export async function translateToBangla(text) {

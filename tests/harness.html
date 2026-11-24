@@ -32,8 +32,21 @@ function makeChrome(win) {
     postMessage: (m) => log.push(m), disconnect() {}
   };
   window.harnessPort = port;
+  // A connected pair of runtime ports (panel end ↔ "background" end).
+  const portPair = () => {
+    const mk = () => ({ onMessage: listeners(), onDisconnect: listeners(), other: null, closed: false,
+      postMessage(m) { const o = this.other; const c = structuredClone(m); setTimeout(() => { if (!o.closed) o.onMessage._fire(c); }, 0); },
+      disconnect() { if (this.closed) return; this.closed = true; const o = this.other; setTimeout(() => { if (!o.closed) { o.closed = true; o.onDisconnect._fire(); } }, 0); } });
+    const a = mk(), b = mk(); a.other = b; b.other = a; return [a, b];
+  };
+  const session = {};
   return {
-    runtime: { lastError: undefined, openOptionsPage: () => log.push('openOptions') },
+    runtime: {
+      id: 'harness', lastError: undefined, openOptionsPage: () => log.push('openOptions'),
+      getURL: (p) => '/extension/' + p,
+      // "Background": the real lib/lookup-service.js, loaded as a module inside the panel frame.
+      connect: () => { const [panelEnd, bgEnd] = portPair(); win.__serve.then((serve) => serve(bgEnd)); return panelEnd; }
+    },
     windows: { getCurrent: async () => ({ id: 1 }) },
     tabs: {
       getCurrent: async () => ({ id: 7, windowId: 1, active: true }),
@@ -60,6 +73,10 @@ function makeChrome(win) {
           storageListeners.forEach((f) => f(changes, 'local'));
         },
         async remove(keys) { for (const k of [].concat(keys)) delete store[k]; }
+      },
+      session: {
+        async get(k) { return { [k]: session[k] }; },
+        async set(o) { Object.assign(session, o); }
       },
       onChanged: { addListener: (f) => storageListeners.push(f) }
     }
@@ -103,7 +120,9 @@ window.setupPanel = (withKey) => {
   if (withKey) store.settings = { provider: 'anthropic', apiKey: 'test-key', model: '', baseUrl: '' };
   // Load panel HTML with chrome mock injected before its scripts.
   fetch('../extension/sidepanel/sidepanel.html').then((r) => r.text()).then((html) => {
-    const inject = '<base href="/extension/sidepanel/"><script>window.chrome = parent.makeChromeFor(window); window.fetch = parent.fakeFetch;<\/script>';
+    const inject = '<base href="/extension/sidepanel/"><script>window.chrome = parent.makeChromeFor(window); window.fetch = parent.fakeFetch;' +
+      'window.__serve = new Promise((r) => { window.__serveReady = r; });<\/script>' +
+      '<script type="module">import { servePort } from "/extension/lib/lookup-service.js"; window.__serveReady(servePort);<\/script>';
     let out = html.replace('<head>', '<head>' + inject);
     const q = new URLSearchParams(location.search);
     if (q.has('overlay')) { // embedded by overlay-demo.html: fill the frame, transparent

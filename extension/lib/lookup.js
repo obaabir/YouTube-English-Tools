@@ -176,3 +176,12 @@ export async function testConnection(settings) {
   extractJson(reply);
   return true;
 }
+
+/** True if this lookup would be answered from the local cache (no network, no rate-limit cost). */
+export async function isCachedLookup(kind, text, context = '') {
+  const settings = await getSettings();
+  let key;
+  if (kind === 'word') key = settings.apiKey && context ? `wc:${normalizeKey(text)}|${normalizeKey(context)}` : `w:${normalizeKey(text)}`;
+  else key = settings.apiKey ? `s:${normalizeKey(text)}` : `sb:${normalizeKey(text)}`;
+  return !!(await cacheGet(key));
+}

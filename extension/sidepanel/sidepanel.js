@@ -1,4 +1,4 @@
-import { lookupWord, lookupSentence, translateExample } from '../lib/lookup.js';
+import { lookupWord, lookupSentence, translateExample } from '../lib/lookup-client.js';
 import { getVocab, addVocab, removeVocab, isSaved } from '../lib/storage.js';
 import { classifySelection, toCsv, formatTime } from '../lib/util.js';
 
@@ -274,7 +274,7 @@ $('explainBtn').addEventListener('click', () => {
     .join(' ').replace(/\s+/g, ' ').trim();
   if (!text) return;
   // Same path as a normal text selection; combined lines are always "Sentence" mode.
-  runLookup({ text: text.slice(0, 600), mode: 'sentence', cueIndex: idx[0] });
+  runLookup({ text: text.slice(0, 500), mode: 'sentence', cueIndex: idx[0] });
 });
 
 // Clicking an empty area of the panel clears the line selection.
@@ -312,8 +312,8 @@ function onSelectionDone() {
   const mode = classifySelection(text);
   if (!mode) return;
   // Same text whose result is already open (e.g. mouseup after clicking Look up): don't show it twice.
-  if ($('transcriptView').classList.contains('split') && text.slice(0, 600) === shownText) return;
-  selection = { text: text.slice(0, 600), mode, cueIndex: cueIndexFromNode(sel.anchorNode) };
+  if ($('transcriptView').classList.contains('split') && text.slice(0, 500) === shownText) return;
+  selection = { text: text.slice(0, 500), mode, cueIndex: cueIndexFromNode(sel.anchorNode) };
   $('selMode').textContent = mode === 'word' ? 'Word' : 'Sentence';
   $('selText').textContent = `“${selection.text}”`;
   $('selText').title = selection.text;
@@ -408,7 +408,7 @@ async function runLookup(sel) {
     if (token !== lookupToken) return;
     body.textContent = '';
     const actions = h('div', { class: 'actions' });
-    if (err.code === 'NO_KEY' || err.code === 'AUTH') {
+    if (err.code === 'NO_KEY' || err.code === 'AUTH' || err.code === 'PERMISSION') {
       actions.append(h('button', { onclick: () => chrome.runtime.openOptionsPage() }, 'Open Settings'));
     } else {
       actions.append(h('button', { onclick: () => runLookup(sel) }, 'Retry'));

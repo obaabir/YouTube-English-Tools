@@ -83,3 +83,19 @@ tests/
   unit.test.mjs            node --test tests/unit.test.mjs
   harness.html             panel UI with a mocked chrome API (python -m http.server 8765 → /tests/harness.html)
 ```
+
+## Security
+- **API key:** read only by the background service worker (`lib/lookup-service.js`), which makes every
+  network call (Gemini / Claude / OpenAI-compatible, Free Dictionary, MyMemory). The panel and settings
+  pages talk to it over a runtime port; content scripts and YouTube's page never see the key.
+  The background accepts ports only from this extension's own pages.
+- **CSP:** `script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'` — no inline or remote scripts,
+  no `eval` / `new Function` anywhere.
+- **Sanitizing:** text sent to APIs is stripped of HTML/control characters and capped at 500 characters;
+  API responses are cleaned the same way and are only ever displayed with `textContent`.
+  CSV export guards against spreadsheet formula injection.
+- **Permissions:** `storage` + YouTube + Gemini + Free Dictionary + MyMemory. Claude, OpenAI and custom
+  Base URLs are *optional* and only requested when you choose them in Settings.
+- **Web-accessible resources:** only `sidepanel/sidepanel.html` and `icons/logo.svg`, on youtube.com only.
+- **Caption fetching:** only `https://www.youtube.com/api/timedtext` URLs are ever fetched.
+- **Rate limit:** max 10 lookups/minute and 100/hour (cached answers don't count).

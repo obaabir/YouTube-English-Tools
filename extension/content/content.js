@@ -41,10 +41,21 @@
     });
   }
 
+  // Only YouTube's own caption endpoint is ever fetched (the page could post a fake URL otherwise).
+  function isCaptionUrl(url) {
+    try {
+      const u = new URL(url, location.origin);
+      return u.protocol === 'https:' && /^(www\.)?youtube\.com$/.test(u.hostname) && u.pathname === '/api/timedtext';
+    } catch {
+      return false;
+    }
+  }
+
   function onPlayerCaptionUrl(url) {
+    if (typeof url !== 'string' || url.length > 4000 || !isCaptionUrl(url)) return;
     let vid;
     try { vid = new URL(url, location.origin).searchParams.get('v'); } catch { return; }
-    if (!vid) return;
+    if (!vid || !/^[\w-]{6,20}$/.test(vid)) return;
     const list = seenCaptionUrls.get(vid) || [];
     if (!list.includes(url)) list.push(url);
     seenCaptionUrls.set(vid, list);
@@ -61,6 +72,7 @@
   }
 
   async function fetchCues(url) {
+    if (!isCaptionUrl(url)) throw new Error('Unexpected caption address');
     const u = new URL(url, location.origin);
     u.searchParams.set('fmt', 'json3');
     const res = await fetch(u.toString(), { credentials: 'include' });
@@ -160,9 +172,10 @@
     ports.add(port);
     port.onDisconnect.addListener(() => ports.delete(port));
     port.onMessage.addListener((msg) => {
+      if (!msg || typeof msg.type !== 'string') return;
       if (msg.type === 'seek') {
         const v = mainVideo();
-        if (v && Number.isFinite(msg.t)) v.currentTime = msg.t;
+        if (v && Number.isFinite(msg.t) && msg.t >= 0) v.currentTime = msg.t;
       } else if (msg.type === 'reload') {
         load();
       } else if (msg.type === 'enableCC') {

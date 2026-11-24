@@ -188,3 +188,37 @@ test('Gemini remembers the working key header (no second failed try)', async () 
   await geminiProvider.complete({ apiKey: 'k', model: '' }, 's', 'u');
   assert.deepEqual(headers, ['bearer', 'goog', 'goog']); // second lookup: one request only
 });
+
+// ---------- security helpers ----------
+import { cleanInput, csvSafe } from '../extension/lib/util.js';
+
+test('cleanInput strips HTML/control chars and caps at 500', () => {
+  assert.equal(cleanInput('<b>Hello</b> <img src=x onerror=alert(1)>world\u0007'), 'Hello world');
+  assert.equal(cleanInput('a'.repeat(900)).length, 500);
+  assert.equal(cleanInput(null), '');
+});
+
+test('csvSafe blocks spreadsheet formulas', () => {
+  assert.equal(csvSafe('=HYPERLINK("x")'), "'=HYPERLINK(\"x\")");
+  assert.equal(csvSafe('+1'), "'+1");
+  assert.equal(csvSafe('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(csvSafe('hello'), 'hello');
+  assert.ok(toCsv([{ a: '=1+1' }], [{ key: 'a', label: 'A' }]).includes("'=1+1"));
+});
+
+test('rate limit: 10 per minute, 100 per hour', async () => {
+  const mem = {};
+  globalThis.chrome = { storage: {
+    local: { get: async () => ({}), set: async () => {} },
+    session: { get: async (k) => ({ [k]: mem[k] }), set: async (o) => Object.assign(mem, o) }
+  } };
+  const { takeRateToken } = await import('../extension/lib/lookup-service.js');
+  let t = 1_000_000;
+  for (let i = 0; i < 10; i++) await takeRateToken(t + i);
+  await assert.rejects(takeRateToken(t + 20), (e) => e.code === 'LOCAL_LIMIT' && /Too many lookups/.test(e.message));
+  // A minute later: allowed again … until 100 in the hour.
+  let n = 10;
+  for (let m = 1; n < 100; m++) for (let i = 0; i < 10 && n < 100; i++, n++) await takeRateToken(t + m * 61_000 + i);
+  await assert.rejects(takeRateToken(t + 20 * 61_000), (e) => e.code === 'LOCAL_LIMIT');
+  await takeRateToken(t + 3_700_000 + 61_000 * 9); // an hour later it frees up
+});

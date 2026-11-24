@@ -1,6 +1,6 @@
 import { PROVIDERS, getProvider } from '../lib/providers/index.js';
 import { getSettings, saveSettings, cacheCount, cacheClear } from '../lib/storage.js';
-import { testConnection } from '../lib/lookup.js';
+import { testConnection } from '../lib/lookup-client.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -35,9 +35,19 @@ function readForm() {
   };
 }
 
-/** Custom Base URLs need host permission for that origin (requested on a click). */
+/**
+ * Only Gemini (default), Free Dictionary and MyMemory are allowed at install. Claude, OpenAI and
+ * custom Base URLs are optional permissions, requested here on the Save / Test click.
+ */
 async function ensureHostPermission(s) {
-  if (s.provider !== 'openai' || !s.baseUrl) return true;
+  if (s.provider === 'gemini') return true;
+  if (s.provider === 'anthropic' || (s.provider === 'openai' && !s.baseUrl)) {
+    const origin = s.provider === 'anthropic' ? 'https://api.anthropic.com/*' : 'https://api.openai.com/*';
+    if (await chrome.permissions.contains({ origins: [origin] })) return true;
+    const granted = await chrome.permissions.request({ origins: [origin] });
+    if (!granted) setStatus('Access to that provider was not allowed.', 'err');
+    return granted;
+  }
   let origin;
   try {
     const u = new URL(s.baseUrl);
