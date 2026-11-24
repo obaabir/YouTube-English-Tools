@@ -77,7 +77,7 @@
     @keyframes bubbleIn { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
     /* Compact header: logo icon (opens the slide-out bar) … drag space … minimize, close */
     .titlebar {
-      flex: none; height: 30px; display: flex; align-items: center; gap: 4px; padding: 3px 6px 0 9px;
+      flex: none; height: 24px; display: flex; align-items: center; gap: 4px; padding: 3px 6px 0 9px; /* 24px = icon height: no empty strip under the icons */
       color: #1a1a1a; font: 600 12px/1 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       cursor: grab; user-select: none; touch-action: none;
     }
