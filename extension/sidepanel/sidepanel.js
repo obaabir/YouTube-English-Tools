@@ -262,9 +262,13 @@ function renderAudioChip() {
   else if (audioState.mode === 'fill') text = audioState.busy ? '🎧 Transcribing the audio…' : '🎧 Listening… (plays → new lines every ~20 s)';
   else if (audioState.mode === 'fix') text = audioState.busy ? '🎧 Recovering censored words from the audio…' : '🎧 Censored words will be filled in from the audio as the video plays';
   if (audioState.note && !audioState.error) text += ` · ${audioState.note}`;
-  chip.textContent = text;
+  // Slim bar: only the icon is shown; the full message is the tooltip.
+  chip.textContent = text ? '🎧' : '';
+  chip.title = text.replace(/^🎧\s*/, '');
+  chip.setAttribute('aria-label', chip.title);
   chip.hidden = !text;
   chip.classList.toggle('err', !!audioState.error);
+  $('transcriptView').classList.toggle('has-chip', !!text);
 }
 
 function saveAudio() {

@@ -263,13 +263,19 @@ button.link { border: none; background: none; padding: 0; text-decoration: under
 }
 
 /* ---------- Audio backup ---------- */
+/* Slim icon bar at the very top (message is the tooltip) */
 .audio-chip {
-  flex: none; font-size: 11.5px; line-height: 1.4; padding: 5px 10px; border-radius: 999px;
+  flex: none; height: 16px; display: flex; align-items: center; padding: 0 8px; margin-bottom: -4px;
+  font-size: 11px; line-height: 1; border-radius: 999px; cursor: help;
   background: var(--bg-soft); color: var(--muted); border: 1px solid var(--border);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: fadeIn 280ms var(--ease);
+  white-space: nowrap; overflow: hidden; animation: fadeIn 280ms var(--ease);
 }
 .audio-chip[hidden] { display: none; }
-.audio-chip.err { color: var(--err-fg); background: var(--err-bg); white-space: normal; }
+.audio-chip.err { color: var(--err-fg); background: var(--err-bg); }
+/* With the slim bar shown and a lookup open: Box 1 keeps its previous height
+   (40% of the space next to the old banner), Box 2 takes all the rest. */
+.view.split.has-chip .lines-wrap { flex: 0 0 calc(40% - 18px); }
+.view.split.has-chip .result { flex: 1 1 0; }
 /* Lines whose words came from the audio: small headphone mark after the timestamp (not selectable) */
 .line.audio-fixed .ts::after, .line.audio-line .ts::after { content: " 🎧"; font-size: 10px; }
 
