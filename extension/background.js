@@ -1,5 +1,5 @@
 // Background service worker (ES module).
-// • Toolbar icon toggles the floating panel on YouTube.
+// • Toolbar icon opens / minimizes the floating panel on any website.
 // • The ONLY place that reads the API key and calls external APIs (see lib/lookup-service.js).
 import { servePort } from './lib/lookup-service.js';
 
@@ -20,6 +20,6 @@ chrome.action.onClicked.addListener(async (tab) => {
   try {
     await chrome.tabs.sendMessage(tab.id, { type: 'toggleOverlay' });
   } catch {
-    // Not a YouTube tab, or the tab was open before the extension loaded (needs a reload).
+    // Browser pages (chrome://, Web Store) or a tab opened before the extension loaded (needs a reload).
   }
 });

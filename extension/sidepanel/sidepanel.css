@@ -272,3 +272,32 @@ button.link { border: none; background: none; padding: 0; text-decoration: under
 .audio-chip.err { color: var(--err-fg); background: var(--err-bg); white-space: normal; }
 /* Lines whose words came from the audio: small headphone mark after the timestamp (not selectable) */
 .line.audio-fixed .ts::after, .line.audio-line .ts::after { content: " 🎧"; font-size: 10px; }
+
+/* ---------- Prompt tab (P): input + chat-style result cards ---------- */
+.prompt-box { flex: none; display: flex; gap: 8px; align-items: flex-end; }
+.prompt-box textarea {
+  flex: 1; min-height: 46px; max-height: 140px; resize: vertical; padding: 8px 10px;
+  font: 14px/1.5 var(--font); color: var(--fg); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 12px; outline: none;
+  transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease);
+}
+.prompt-box textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(225, 29, 46, .10); }
+.prompt-box .primary { border-radius: 999px; padding: 8px 16px; font-weight: 600; }
+.chat {
+  flex: 1; min-height: 0; overflow-y: auto; scroll-behavior: smooth;
+  display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 6px;
+}
+.chat-empty { text-align: center; font-size: 13px; padding: 24px 12px; }
+.chat-empty[hidden] { display: none; }
+.card {
+  flex: none; padding: 12px 14px; border-radius: 12px; background: var(--bg);
+  border: 1px solid var(--border); box-shadow: var(--box-shadow, none);
+  animation: cardIn 250ms var(--ease) both;
+}
+@keyframes cardIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.card .headline { margin: 0 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.card h3 { margin-right: 0; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.card-actions { display: flex; justify-content: flex-end; margin: -2px 0 6px; }
+
+/* ---------- Vocabulary: where a word was learned ---------- */
+.src-tag { font-size: 11px; color: var(--muted); margin: 1px 0 3px; }

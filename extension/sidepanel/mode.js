@@ -5,4 +5,6 @@
     document.documentElement.classList.add('overlay');
     document.documentElement.dataset.theme = p.get('theme') === 'dark' ? 'dark' : 'light';
   }
+  // 'yt' = YouTube watch page (transcript), 'web' = any other site (Prompt first, no transcript).
+  if (p.get('site') === 'web') document.documentElement.dataset.site = 'web';
 })();

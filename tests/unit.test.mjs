@@ -287,3 +287,15 @@ test('audio backup: own rate limit (6/min) and Gemini-only', async () => {
   assert.equal(replies[0].type, 'error');
   assert.equal(replies[0].code, 'NEEDS_GEMINI');
 });
+
+// ---------- English Tools: any website ----------
+import { sourceLabel } from '../extension/lib/util.js';
+
+test('sourceLabel names where a word was learned', () => {
+  assert.equal(sourceLabel('https://www.youtube.com/watch?v=x'), 'YouTube');
+  assert.equal(sourceLabel('https://en.wikipedia.org/wiki/English'), 'Wikipedia');
+  assert.equal(sourceLabel('https://www.coursera.org/learn/x'), 'Coursera');
+  assert.equal(sourceLabel('https://www.bbc.co.uk/news'), 'BBC');
+  assert.equal(sourceLabel('https://www.example-news.com/a'), 'example-news.com');
+  assert.equal(sourceLabel('not a url'), '');
+});

@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- End-to-end check on a non-YouTube page: content/selection.js + content/overlay.js with a mocked chrome API.
+     Serve the project root and open /tests/web-demo.html -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fashion - Demo Article</title>
+  <style>
+    body { margin: 0; font: 18px/1.7 Georgia, serif; color: #202122; background: #fff; }
+    main { max-width: 720px; margin: 40px 60px; }
+    h1 { font: 600 32px/1.2 Georgia, serif; border-bottom: 1px solid #a2a9b1; padding-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Fashion</h1>
+    <p id="p1">Fashion is a term used interchangeably to describe the creation of clothing, footwear, accessories,
+      cosmetics, and jewellery of different cultural aesthetics. People were waiting for the new hip collection,
+      and some designers decided to give up on traditional styles altogether.</p>
+    <p id="p2">Prices: 2024 – 2025 — 100 200 300.</p>
+  </main>
+  <script>
+    const store = {};
+    window.chrome = {
+      runtime: {
+        id: 'demo',
+        getURL: (p) => p.startsWith('sidepanel/') ? '/tests/harness.html?overlay=1&theme=light&site=web&gemini=1' : '/extension/' + p,
+        onMessage: { addListener() {} }
+      },
+      storage: { local: { get: async (k) => ({ [k]: store[k] }), set: async (o) => Object.assign(store, o) } }
+    };
+  </script>
+  <script src="/extension/content/overlay.js"></script>
+  <script src="/extension/content/selection.js"></script>
+</body>
+</html>

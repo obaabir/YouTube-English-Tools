@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>YouTube English Tools</title>
+  <title>English Tools</title>
   <script src="mode.js"></script>
   <link rel="stylesheet" href="../lib/base.css">
   <link rel="stylesheet" href="sidepanel.css">
@@ -12,6 +12,7 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-view="transcript" role="tab">Transcript</button>
       <button class="tab" data-view="vocab" role="tab">Vocabulary <span id="vocabCount" class="count"></span></button>
+      <button class="tab" data-view="prompt" role="tab">Prompt</button>
     </nav>
     <div class="topactions">
       <button id="openSettings" class="icon" title="Settings" aria-label="Settings">⚙</button>
@@ -53,6 +54,18 @@
       <button id="exportCsv">Export CSV</button>
     </div>
     <div id="vocabList" class="vocablist"></div>
+  </section>
+
+  <!-- ============ Prompt view: paste / type / selected text → explain (chat-style history) ============ -->
+  <section id="promptView" class="view" hidden>
+    <div class="prompt-box">
+      <textarea id="promptInput" rows="2" maxlength="500" spellcheck="false"
+        placeholder="Paste or type English text to explain..."></textarea>
+      <button id="promptBtn" class="primary" type="button">Explain</button>
+    </div>
+    <div id="chat" class="chat" aria-live="polite">
+      <div id="chatEmpty" class="chat-empty muted">Select text on any page and click the English Tools icon, or paste text above and press Enter.</div>
+    </div>
   </section>
 
   <!-- ============ Coming soon (stubs only) ============ -->

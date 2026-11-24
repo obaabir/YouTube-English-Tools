@@ -111,14 +111,15 @@ function fakeFetch(url, init = {}) {
   }
   log.push({ fetch: url, headers: init.headers, body: JSON.parse(init.body) });
   if (new URLSearchParams(location.search).has('slow')) // simulate a slow AI answer (1.5 s)
-    return new Promise((r) => setTimeout(r, 1500)).then(() => fakeAi(init));
+    return new Promise((r) => setTimeout(r, 1500)).then(() => fakeAi(init, url));
   if (new URLSearchParams(location.search).has('busy')) // simulate an overloaded AI (HTTP 503)
     return respond({ error: { message: 'This model is currently experiencing high demand.' } }, 503);
-  return fakeAi(init);
+  return fakeAi(init, url);
 }
 
-function fakeAi(init) {
-  const user = JSON.parse(init.body).messages[0].content;
+function fakeAi(init, url = '') {
+  const body = JSON.parse(init.body);
+  const user = body.messages[body.messages.length - 1].content;
   const json = user.startsWith('Sentence')
     ? { meaning: 'I will check the problem and I will keep supporting you.', bangla: 'আমি বিষয়টা খতিয়ে দেখব, আমি তোমাকে ছেড়ে দেব না।',
         items: [
@@ -126,7 +127,10 @@ function fakeAi(init) {
           { term: 'give up on', type: 'phrasal verb', explanation: 'to stop hoping someone will succeed', example: "Don't give up on your dreams.", bangla: 'আশা ছেড়ে দেওয়া' }
         ] }
     : { term: 'waiting', partOfSpeech: 'verb', meaning: 'staying somewhere until something happens', example: 'I am waiting for the bus.', bangla: 'অপেক্ষা করা' };
-  return Promise.resolve(new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(json) }] }), { status: 200 }));
+  const reply = String(url).includes('/openai/')               // Gemini (OpenAI-compatible) reply shape
+    ? { choices: [{ message: { content: JSON.stringify(json) } }] }
+    : { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(json) }] }; // Claude shape
+  return Promise.resolve(new Response(JSON.stringify(reply), { status: 200 }));
 }
 
 window.setupPanel = (withKey) => {
@@ -140,12 +144,17 @@ window.setupPanel = (withKey) => {
       '<script type="module">import { servePort } from "/extension/lib/lookup-service.js"; window.__serveReady(servePort);<\/script>';
     let out = html.replace('<head>', '<head>' + inject);
     const q = new URLSearchParams(location.search);
+
     if (q.has('overlay')) { // embedded by overlay-demo.html: fill the frame, transparent
-      out = out.replace('<html lang="en">', `<html lang="en" class="overlay" data-theme="${q.get('theme') || 'light'}">`);
+      const site = q.get('site') === 'web' ? ' data-site="web"' : ''; // non-YouTube page
+      out = out.replace('<html lang="en">', `<html lang="en" class="overlay" data-theme="${q.get('theme') || 'light'}"${site}>`);
       // Real extension: the panel's parent is the YouTube page. Here it is nested one level deeper,
       // so pass the compact header's messages (T / V / settings) down to it.
       window.addEventListener('message', (e) => {
         if (e.source === parent && e.data && e.data.source === 'ytet-host') frame.contentWindow.postMessage(e.data, '*');
+      });
+      window.addEventListener('message', (e) => { // panel → page ("ready")
+        if (e.source === frame.contentWindow && e.data && e.data.source === 'ytet-panel') parent.postMessage(e.data, '*');
       });
       frame.style.cssText = 'width:100%;height:100vh;border:0;display:block;color-scheme:' + (q.get('theme') || 'light');
       document.documentElement.style.colorScheme = q.get('theme') || 'light';

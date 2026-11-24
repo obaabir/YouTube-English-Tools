@@ -1,7 +1,8 @@
-# YouTube English Tools (Chrome extension, MV3)
+# English Tools (Chrome extension, MV3)
 
-Learn English from YouTube: a side panel shows the video's captions in sync with playback.
-Select a word or sentence to get its meaning, an example, and a Bangla translation. Save useful words.
+Learn English anywhere. On **any website**, select text and click the small red English Tools icon to get the
+meaning, an example and the Bangla translation (plus idioms / phrasal verbs with a Gemini key).
+On **YouTube** you also get the synced, clickable transcript, multi-line selection and the audio backup.
 
 ## Load it in Chrome
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
@@ -15,7 +16,16 @@ Select a word or sentence to get its meaning, an example, and a Bangla translati
 5. Word meanings and Bangla translation work **without any key**. For idiom / phrasal-verb extraction in sentences:
    ⚙ → paste a free Gemini key → **Save** → **Test connection**.
 
-## How to use
+## Using it on any website
+- **Select text** (2+ characters) → a small round logo icon appears next to it. Nothing happens until you **click it**
+  (normal selecting and copying are never affected). Clicking opens the panel on the **P (Prompt)** tab and explains it.
+- **P tab:** paste or type text and press **Enter** (Shift+Enter = new line) or **Explain**. Results stack up as cards
+  (this session's history). Words and sentences can be saved.
+- **Toolbar icon:** opens the panel on the current page (or minimizes it). On non-YouTube pages, × removes the panel.
+- **V tab:** all saved words from every site, each with a small source tag (YouTube, Wikipedia, bbc.com, …).
+- Limits: the icon is not shown inside embedded frames, and on pages that block selecting text — paste into P instead.
+
+## How to use (YouTube)
 - The **current line** is shown large at the top, and the full transcript scrolls below with the active line highlighted.
   Moving the mouse over either one pauses the auto-update/auto-scroll so you can read and select.
 - **Click a line** (or its timestamp) to jump the video there.
@@ -67,7 +77,8 @@ extension/
   background.js            opens the side panel on icon click
   content/bridge.js        page (MAIN world): player caption list + player-loaded caption URLs
   content/content.js       loads/parses captions, sends time, handles seek, "Turn on CC"
-  content/overlay.js       floating glass panel: draggable title bar, pin, minimize, close, round icon
+  content/overlay.js       floating glass panel (any site): T/V/P bar, drag, pin, minimize, close, round icon
+  content/selection.js     tiny all-sites script: selection → logo icon → hand text to the panel
   lib/providers/free.js    Free Dictionary + MyMemory (no key)
   icons/logo.svg           logo (toolbar PNGs are rendered from it)
   lib/captions.js          json3/XML parsing, track choice, active-cue search

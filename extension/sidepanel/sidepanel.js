@@ -1,6 +1,6 @@
 import { lookupWord, lookupSentence, translateExample, audioTranscribe } from '../lib/lookup-client.js';
 import { getVocab, addVocab, removeVocab, isSaved, cacheGet, cacheSet } from '../lib/storage.js';
-import { classifySelection, toCsv, formatTime } from '../lib/util.js';
+import { classifySelection, toCsv, formatTime, sourceLabel } from '../lib/util.js';
 
 const { cueIndexAt } = globalThis.YTETCaptions;
 const $ = (id) => document.getElementById(id);
@@ -37,8 +37,15 @@ const isWatchUrl = (url) => /^https:\/\/www\.youtube\.com\/watch\?/.test(url || 
 
 // Overlay mode: this page is an iframe inside the YouTube tab itself.
 const OVERLAY = document.documentElement.classList.contains('overlay');
+// 'web' = opened on a non-YouTube page (or YouTube outside a video): no transcript, Prompt first.
+const SITE = document.documentElement.dataset.site === 'web' ? 'web' : 'yt';
+let pageInfo = { url: '', title: '' }; // the page the panel is shown on (sent by the host page)
 
 async function attach() {
+  if (OVERLAY && SITE === 'web') { // nothing to connect to: transcript is a YouTube-only feature
+    renderVideo({ status: 'web_only' });
+    return;
+  }
   if (OVERLAY) {
     const tab = (await chrome.tabs.getCurrent()) ||
       (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
@@ -109,7 +116,8 @@ const STATUS_TEXT = {
   loading: ['', 'Loading captions…'],
   not_watch: ['warn', 'Open a YouTube video (youtube.com/watch…) to see its transcript.'],
   no_script: ['warn', 'This tab needs one reload after the extension was installed or updated.'],
-  no_captions: ['warn', 'No captions available for this video.']
+  no_captions: ['warn', 'No captions available for this video.'],
+  web_only: ['warn', 'Transcript is available on YouTube only. Use P (Prompt) to explain any text on this page.']
 };
 
 function renderVideo(state) {
@@ -515,7 +523,7 @@ let prefetchTimer = null;
 // Lookups shared between the background prefetch and the Look up button (no double requests).
 const inflight = new Map();
 function startLookup(sel) {
-  const ctx = sel.mode === 'word' ? contextFor(sel.cueIndex) : '';
+  const ctx = sel.mode === 'word' ? (sel.context != null ? sel.context : contextFor(sel.cueIndex)) : '';
   const key = `${sel.mode}|${sel.text}|${ctx}`;
   let entry = inflight.get(key);
   if (entry) return entry;
@@ -625,12 +633,16 @@ function contextFor(i) {
 }
 
 function sourceInfo(sel) {
+  if (sel.src) return sel.src; // Prompt tab / page selection: source set by the caller
   const cue = video.cues[sel.cueIndex];
+  const time = cue ? Math.floor(cue.start) : 0;
   return {
     source: cue ? cue.text : sel.text,
     videoId: video.videoId || '',
     videoTitle: video.title || '',
-    time: cue ? Math.floor(cue.start) : 0
+    time,
+    url: video.videoId ? `https://www.youtube.com/watch?v=${video.videoId}&t=${time}s` : '',
+    sourceLabel: 'YouTube'
   };
 }
 
@@ -685,7 +697,7 @@ async function renderSentence(body, d, sel) {
   if (d.aiError) { // AI was busy: Bangla above still shown
     add(body, h('div', { class: 'notice warn' },
       `Idioms & phrasal verbs are not available right now. ${d.aiError}`,
-      h('div', { class: 'actions' }, h('button', { onclick: () => runLookup(sel) }, 'Retry'))));
+      h('div', { class: 'actions' }, h('button', { onclick: () => (sel.onRetry ? sel.onRetry() : runLookup(sel)) }, 'Retry'))));
     return;
   }
   if (!d.items.length) {
@@ -726,16 +738,19 @@ async function renderVocab() {
     return;
   }
   for (const v of list) {
-    const link = v.videoId ? `https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}&t=${v.time || 0}s` : null;
+    const link = v.videoId ? `https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}&t=${v.time || 0}s` : safeHttpUrl(v.url);
+    const label = v.sourceLabel || (v.videoId ? 'YouTube' : sourceLabel(v.url || ''));
+    const linkText = v.videoId ? `From: ${v.videoTitle || 'video'} @ ${formatTime(v.time)}` : `From: ${v.pageTitle || label || 'page'}`;
     wrap.append(h('div', { class: 'vitem' },
       h('div', { class: 'head' },
         h('span', { class: 'term' }, v.term),
         h('span', { class: badgeClass(v.type) }, v.type),
         h('button', { class: 'icon del', title: 'Delete', 'aria-label': `Delete ${v.term}`, onclick: () => removeVocab(v.id) }, '🗑')),
+      label ? h('div', { class: 'src-tag' }, label) : null,
       v.meaning ? h('div', {}, v.meaning) : null,
       field('Example', v.example),
       field('বাংলা', v.bangla, 'bn'),
-      link ? h('div', { class: 'small' }, h('a', { href: link, target: '_blank', rel: 'noopener' }, `From: ${v.videoTitle || 'video'} @ ${formatTime(v.time)}`)) : null));
+      link ? h('div', { class: 'small' }, h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, linkText)) : null));
   }
 }
 
@@ -746,12 +761,15 @@ $('exportCsv').addEventListener('click', async () => {
   if (!all.length) { alert('Your vocabulary list is empty.'); return; }
   const rows = all.map((v) => ({
     ...v,
-    url: v.videoId ? `https://www.youtube.com/watch?v=${v.videoId}&t=${v.time || 0}s` : ''
+    sourceLabel: v.sourceLabel || (v.videoId ? 'YouTube' : sourceLabel(v.url || '')),
+    title: v.videoTitle || v.pageTitle || '',
+    url: v.videoId ? `https://www.youtube.com/watch?v=${v.videoId}&t=${v.time || 0}s` : (v.url || '')
   }));
   const csv = toCsv(rows, [
     { key: 'term', label: 'Term' }, { key: 'type', label: 'Type' }, { key: 'meaning', label: 'Meaning' },
     { key: 'example', label: 'Example' }, { key: 'bangla', label: 'Bangla' }, { key: 'source', label: 'Source sentence' },
-    { key: 'videoTitle', label: 'Video' }, { key: 'url', label: 'Video link' }, { key: 'addedAt', label: 'Added' }
+    { key: 'sourceLabel', label: 'Source' }, { key: 'title', label: 'Video / page' }, { key: 'url', label: 'Link' },
+    { key: 'addedAt', label: 'Added' }
   ]);
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const a = h('a', { href: url, download: `english-vocab-${new Date().toISOString().slice(0, 10)}.csv` });
@@ -765,11 +783,14 @@ $('exportCsv').addEventListener('click', async () => {
 // Tabs, settings, startup
 // ======================================================================
 function switchView(view) {
+  if (!['transcript', 'vocab', 'prompt'].includes(view)) return;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
   clearPicks();
   $('transcriptView').hidden = view !== 'transcript';
   $('vocabView').hidden = view !== 'vocab';
+  $('promptView').hidden = view !== 'prompt';
   renderVocab();
+  if (view === 'prompt') setTimeout(() => $('promptInput').focus({ preventScroll: true }), 0);
 }
 document.querySelectorAll('.tab').forEach((tab) =>
   tab.addEventListener('click', () => switchView(tab.dataset.view)));
@@ -781,9 +802,18 @@ $('openSettings').addEventListener('click', openSettings);
 if (OVERLAY) {
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !e.data || e.data.source !== 'ytet-host') return;
-    if (e.data.type === 'view' && (e.data.view === 'transcript' || e.data.view === 'vocab')) switchView(e.data.view);
-    else if (e.data.type === 'settings') openSettings();
+    const d = e.data;
+    if (d.type === 'view') switchView(d.view);
+    else if (d.type === 'settings') openSettings();
+    else if (d.type === 'page') pageInfo = { url: str(d.url, 2000), title: str(d.title, 300) };
+    else if (d.type === 'explain' && typeof d.text === 'string') {
+      switchView('prompt');
+      $('promptInput').value = d.text.slice(0, 500);
+      explainInPrompt(d.text, { context: str(d.context, 600), url: str(d.url, 2000), title: str(d.title, 300) });
+    }
   });
+  // Tell the page around this iframe that we are ready for messages.
+  window.parent.postMessage({ source: 'ytet-panel', type: 'ready' }, '*');
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -805,8 +835,92 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 
 (async function init() {
+  if (SITE === 'web') switchView('prompt');
   windowId = (await chrome.windows.getCurrent()).id;
   await loadAudioPref();
   renderVocab();
   attach();
 })();
+
+// ======================================================================
+// Prompt tab (P): paste / type / selected text → explain. Chat-style history for this session.
+// Uses exactly the same lookups as the transcript (startLookup → background).
+// ======================================================================
+function str(v, max) { return typeof v === 'string' ? v.slice(0, max) : ''; }
+function safeHttpUrl(u) {
+  try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null; } catch { return null; }
+}
+
+async function explainInPrompt(raw, info = {}) {
+  const text = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  const mode = classifySelection(text);
+  if (!mode) return;
+  const url = info.url || pageInfo.url;
+  const sel = {
+    text, mode, cueIndex: -1,
+    context: mode === 'word' ? (info.context || '') : '',
+    onRetry: () => { card.remove(); explainInPrompt(text, info); },
+    src: {
+      source: (info.context || text).slice(0, 300), url: safeHttpUrl(url) || '',
+      sourceLabel: sourceLabel(url), pageTitle: info.title || pageInfo.title || '', videoId: '', videoTitle: '', time: 0
+    }
+  };
+  $('chatEmpty').hidden = true;
+  const body = h('div', { class: 'card-body' });
+  const card = h('div', { class: 'card' }, body);
+  $('chat').append(card);
+  const status = h('div', { class: 'muted small' }, 'Looking up…');
+  add(body, h('div', { class: 'headline' }, text), status);
+  card.scrollIntoView({ behavior: 'smooth', block: 'end' });
+
+  const started = Date.now();
+  let label = 'Looking up…';
+  const tick = setInterval(() => { status.textContent = `${label} ${((Date.now() - started) / 1000).toFixed(1)}s`; }, 200);
+  const entry = startLookup(sel);
+  entry.onBangla = (bn) => {
+    if (!bn || !status.isConnected) return;
+    body.textContent = '';
+    add(body, h('div', { class: 'headline' }, text), row('বাংলা', bn, 'bn'), status);
+    label = 'Finding idioms & phrasal verbs…';
+  };
+  if (entry.bangla) entry.onBangla(entry.bangla);
+  try {
+    const { data } = await entry.promise;
+    clearInterval(tick);
+    body.textContent = '';
+    if (mode === 'word') await renderWord(body, data, sel);
+    else {
+      await renderSentence(body, data, sel);
+      // Save the whole sentence too (with its Bangla and meaning).
+      const item = { term: text, type: 'sentence', meaning: data.meaning || '', example: '', bangla: data.bangla || '', ...sel.src };
+      body.querySelector('.headline').after(h('div', { class: 'card-actions' }, await saveButton(item)));
+    }
+    if (mode === 'word' && data.example && !data.exampleBangla) {
+      translateExample(text, data).then((bn) => {
+        const slot = body.querySelector('[data-exbn]');
+        if (slot && bn) { slot.querySelector('.value').textContent = bn; slot.classList.remove('pending'); }
+      }).catch(() => { const slot = body.querySelector('[data-exbn]'); if (slot) slot.remove(); });
+    }
+  } catch (err) {
+    clearInterval(tick);
+    body.textContent = '';
+    const actions = h('div', { class: 'actions' });
+    if (err.code === 'NO_KEY' || err.code === 'AUTH' || err.code === 'PERMISSION') {
+      actions.append(h('button', { onclick: () => chrome.runtime.openOptionsPage() }, 'Open Settings'));
+    } else {
+      actions.append(h('button', { onclick: () => { card.remove(); explainInPrompt(text, info); } }, 'Retry'));
+    }
+    add(body, h('div', { class: 'headline' }, text), h('div', { class: 'notice err' }, err.message || String(err), actions));
+  }
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function submitPrompt() {
+  const v = $('promptInput').value;
+  if (!v.trim()) return;
+  explainInPrompt(v, { url: pageInfo.url, title: pageInfo.title });
+}
+$('promptBtn').addEventListener('click', submitPrompt);
+$('promptInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitPrompt(); } // Shift+Enter = new line
+});

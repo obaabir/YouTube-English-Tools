@@ -110,3 +110,22 @@ export function formatTime(sec) {
   const mm = h ? String(m).padStart(2, '0') : String(m);
   return (h ? h + ':' : '') + mm + ':' + String(r).padStart(2, '0');
 }
+
+/** Short source name for a saved word: "YouTube", "Wikipedia", … or the bare hostname. */
+const KNOWN_SOURCES = {
+  'youtube.com': 'YouTube', 'wikipedia.org': 'Wikipedia', 'coursera.org': 'Coursera',
+  'bbc.com': 'BBC', 'bbc.co.uk': 'BBC', 'nytimes.com': 'NYTimes', 'theguardian.com': 'The Guardian',
+  'medium.com': 'Medium', 'reddit.com': 'Reddit', 'google.com': 'Google', 'netflix.com': 'Netflix',
+  'udemy.com': 'Udemy', 'khanacademy.org': 'Khan Academy', 'x.com': 'X', 'twitter.com': 'X'
+};
+export function sourceLabel(url) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    for (const [domain, label] of Object.entries(KNOWN_SOURCES)) {
+      if (host === domain || host.endsWith('.' + domain)) return label;
+    }
+    return host;
+  } catch {
+    return '';
+  }
+}

@@ -1,19 +1,34 @@
-// Floating glass overlay on YouTube watch pages.
-// • position: fixed over the recommendations column. The page itself is never resized.
+// Floating glass panel ("English Tools").
+// • YouTube watch pages: shown automatically over the recommendations column (as before).
+// • Every other page: dormant — nothing is built until the user clicks the selection icon
+//   (selection.js) or the toolbar icon. × removes it from the page again.
+// • position: fixed. The page itself is never resized.
 // • Draggable by its title bar; last position is remembered (chrome.storage.local).
 // • Pin (locks the position), minimize (collapses to a round icon), close (hides until reopened).
 // The panel UI is the extension page sidepanel/sidepanel.html inside an iframe.
 (() => {
   'use strict';
+  if (globalThis.__etOverlayLoaded) return;
+  globalThis.__etOverlayLoaded = true;
   const STORE_KEY = 'overlayUi';
+  // (__etTestYouTube: only for the local demo page — real pages can't reach this isolated-world global)
+  const IS_YT = /(^|\.)youtube\.com$/.test(location.hostname) || globalThis.__etTestYouTube === true;
   const TOP = 64;      // just below YouTube's header
   const MARGIN = 8;
   const Z = 2147483000; // above YouTube's own layers
-  let host, panel, titlebar, frame, bubble, pinBtn, logoBtn, bar;
+  let host, panel, titlebar, frame, bubble, pinBtn, logoBtn, bar, tabs = [];
   let ui = { minimized: false, pinned: false, pos: null }; // pos = {x, y} (left/top in px)
   let closed = false;   // close = hidden until next video or toolbar click (not saved)
+  let activated = false; // opened by the selection icon / toolbar icon (needed outside YouTube watch pages)
+  let uiLoaded = false;
+  let activeView = null; // 'transcript' | 'vocab' | 'prompt'
+  let panelReady = false;
+  let frameSite = null;  // 'yt' (watch page: transcript) or 'web' (everything else)
+  let outbox = [];       // messages for the panel page, sent once it says "ready"
 
-  const isWatch = () => location.pathname === '/watch';
+  const isWatch = () => IS_YT && location.pathname === '/watch';
+  const shouldShow = () => isWatch() || activated;
+  const topGap = () => (IS_YT ? TOP : 16);
   // After the extension is reloaded/updated, this old copy keeps running in open tabs but can no
   // longer use chrome.* ("Extension context invalidated"). Detect that and remove the stale panel.
   const alive = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch { return false; } };
@@ -21,6 +36,7 @@
     if (alive()) return false;
     clearInterval(placeTimer);
     if (host) host.remove();
+    host = null;
     return true;
   }
   const save = () => {
@@ -83,7 +99,7 @@
       transition: max-width 250ms ${EASE}, opacity 250ms ${EASE}, transform 250ms ${EASE}, padding 250ms ${EASE};
     }
     .bar.open {
-      max-width: 220px; opacity: 1; transform: none; pointer-events: auto;
+      max-width: 260px; opacity: 1; transform: none; pointer-events: auto;
       padding: 3px 6px; background: rgba(0, 0, 0, .04);
     }
     .vtab {
@@ -126,8 +142,10 @@
   let panelOrigin = '*';
   try { panelOrigin = new URL(chrome.runtime.getURL('')).origin; } catch {}
   function toPanel(msg) {
+    if (!panelReady) { outbox.push(msg); return; } // panel page still loading
     if (frame && frame.contentWindow) frame.contentWindow.postMessage({ source: 'ytet-host', ...msg }, panelOrigin);
   }
+  const pageInfo = () => ({ type: 'page', url: location.href, title: document.title, site: IS_YT ? 'yt' : 'web' });
 
   function el(tag, cls, html) {
     const e = document.createElement(tag);
@@ -157,10 +175,13 @@
     tabT.title = 'Transcript'; tabT.setAttribute('aria-label', 'Transcript');
     const tabV = el('button', 'vtab'); tabV.textContent = 'V'; tabV.dataset.view = 'vocab';
     tabV.title = 'Vocabulary'; tabV.setAttribute('aria-label', 'Vocabulary');
+    const tabP = el('button', 'vtab'); tabP.textContent = 'P'; tabP.dataset.view = 'prompt';
+    tabP.title = 'Prompt – explain any text'; tabP.setAttribute('aria-label', 'Prompt');
+    tabs = [tabT, tabV, tabP];
     pinBtn = el('button', 'tb pin', ICONS.pin);
     const gearBtn = el('button', 'tb gear', ICONS.gear);
     gearBtn.title = 'Settings'; gearBtn.setAttribute('aria-label', 'Settings');
-    bar.append(tabT, tabV, el('span', 'sep'), pinBtn, gearBtn);
+    bar.append(tabT, tabV, tabP, el('span', 'sep'), pinBtn, gearBtn);
 
     const drag = el('div', 'drag');
     const minBtn = el('button', 'tb min', ICONS.min);
@@ -170,7 +191,9 @@
     titlebar.append(logoBtn, bar, drag, minBtn, closeBtn);
 
     frame = el('iframe');
-    frame.src = chrome.runtime.getURL('sidepanel/sidepanel.html?overlay=1&theme=light');
+    panelReady = false;
+    frameSite = isWatch() ? 'yt' : 'web';
+    frame.src = chrome.runtime.getURL('sidepanel/sidepanel.html?overlay=1&theme=light&site=' + frameSite);
     panel.append(titlebar, frame);
 
     bubble = el('button', 'bubble');
@@ -182,14 +205,10 @@
     document.documentElement.append(host);
 
     logoBtn.addEventListener('click', () => setBar(!bar.classList.contains('open')));
-    for (const t of [tabT, tabV]) {
-      t.addEventListener('click', () => {
-        tabT.classList.toggle('active', t === tabT);
-        tabV.classList.toggle('active', t === tabV);
-        toPanel({ type: 'view', view: t.dataset.view });
-        setBar(false);
-      });
+    for (const t of tabs) {
+      t.addEventListener('click', () => { setView(t.dataset.view); setBar(false); });
     }
+    setView(activeView || (isWatch() ? 'transcript' : 'prompt'));
     gearBtn.addEventListener('click', () => { toPanel({ type: 'settings' }); setBar(false); });
     // Collapse the bar on any click outside it (page or panel iframe → window loses focus).
     root.addEventListener('pointerdown', (e) => {
@@ -199,10 +218,43 @@
     window.addEventListener('blur', () => setBar(false));
     pinBtn.addEventListener('click', () => { ui.pinned = !ui.pinned; save(); update(); });
     minBtn.addEventListener('click', () => setMinimized(true));
-    closeBtn.addEventListener('click', () => { closed = true; update(); });
+    closeBtn.addEventListener('click', () => {
+      if (isWatch()) { closed = true; update(); return; }
+      // Outside YouTube: remove the panel from the page until it is opened again.
+      activated = false;
+      teardown();
+    });
     bubble.addEventListener('click', () => setMinimized(false));
     enableDrag();
+    clearInterval(placeTimer);
+    placeTimer = setInterval(() => {
+      if (retireIfDead()) return;
+      if (host && host.style.display !== 'none') place();
+    }, 1500);
   }
+
+  function teardown() {
+    clearInterval(placeTimer);
+    if (host) host.remove();
+    host = null; frame = null; panelReady = false; outbox = []; activeView = null;
+  }
+
+  function setView(view) {
+    activeView = view;
+    for (const t of tabs) t.classList.toggle('active', t.dataset.view === view);
+    toPanel({ type: 'view', view });
+  }
+
+  // The panel page announces it has loaded → deliver queued messages.
+  window.addEventListener('message', (e) => {
+    if (!frame || e.source !== frame.contentWindow) return;
+    if (!e.data || e.data.source !== 'ytet-panel' || e.data.type !== 'ready') return;
+    panelReady = true;
+    const queued = outbox;
+    outbox = [];
+    toPanel(pageInfo());
+    queued.forEach(toPanel);
+  });
 
   // ---------- size & position ----------
   function defaultBox() {
@@ -213,7 +265,7 @@
       width = Math.min(r.width, 480);
       right = Math.max(MARGIN, innerWidth - r.right);
     }
-    return { width, x: innerWidth - right - width, y: TOP };
+    return { width, x: innerWidth - right - width, y: topGap() };
   }
 
   function place() {
@@ -222,9 +274,9 @@
     const width = Math.min(d.width, innerWidth - 2 * MARGIN);
     const x = clamp(ui.pos ? ui.pos.x : d.x, MARGIN, innerWidth - width - MARGIN);
     const y = clamp(ui.pos ? ui.pos.y : d.y, MARGIN, innerHeight - 160);
-    const height = Math.max(240, Math.min(innerHeight - TOP - 12, innerHeight - y - 12));
+    const height = Math.max(240, Math.min(innerHeight - topGap() - 12, innerHeight - y - 12));
     Object.assign(panel.style, { left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px' });
-    Object.assign(bubble.style, { top: TOP + 'px', right: '16px' }); // minimized icon: top-right corner
+    Object.assign(bubble.style, { top: topGap() + 'px', right: '16px' }); // minimized icon: top-right corner
   }
 
   function enableDrag() {
@@ -261,7 +313,7 @@
 
   // ---------- visibility ----------
   function update() {
-    if (!isWatch()) { if (host) host.style.display = 'none'; return; }
+    if (!shouldShow()) { if (host) host.style.display = 'none'; return; }
     if (!host) build();
     host.style.display = closed || document.fullscreenElement ? 'none' : '';
     panel.classList.toggle('hidden', ui.minimized);
@@ -279,30 +331,63 @@
     update();
   }
 
-  // Toolbar icon: reopen if closed, otherwise toggle minimized.
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (!msg || msg.type !== 'toggleOverlay' || !isWatch()) return;
-    if (closed) { closed = false; ui.minimized = false; save(); update(); }
-    else setMinimized(!ui.minimized);
-  });
-
-  document.addEventListener('yt-navigate-finish', () => { if (retireIfDead()) return; closed = false; update(); });
-  document.addEventListener('fullscreenchange', () => { if (!retireIfDead()) update(); });
-  window.addEventListener('resize', place);
-  placeTimer = setInterval(() => {
-    if (retireIfDead()) return;
-    if (host && host.style.display !== 'none') place();
-  }, 1500);
-
-  const start = async () => {
+  async function loadUi() {
+    if (uiLoaded) return;
+    uiLoaded = true;
     try {
       const saved = (await chrome.storage.local.get(STORE_KEY))[STORE_KEY];
       if (saved) ui = { ...ui, ...saved };
     } catch {
-      if (retireIfDead()) return; // stale copy after an extension reload
+      retireIfDead();
     }
+  }
+
+  /** Open (or un-minimize) the panel. */
+  async function open() {
+    if (retireIfDead()) return;
+    await loadUi();
+    activated = true;
+    closed = false;
+    if (ui.minimized) { ui.minimized = false; save(); }
     update();
+  }
+
+  // Toolbar icon: open it here (any site), otherwise toggle minimized.
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg || msg.type !== 'toggleOverlay') return;
+    if (!host || host.style.display === 'none' || closed) { open(); return; }
+    setMinimized(!ui.minimized);
+  });
+
+  // Called by selection.js when the user clicks the selection icon.
+  globalThis.__englishTools = {
+    async explain(req) {
+      await open();
+      if (!host) return;
+      setView('prompt');
+      toPanel(pageInfo());
+      toPanel({ type: 'explain', text: req.text, context: req.context || '', url: req.url || location.href, title: req.title || document.title });
+    }
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
-  else start();
+
+  document.addEventListener('yt-navigate-finish', () => {
+    if (retireIfDead()) return;
+    closed = false;
+    // Opened on YouTube's home/search page and now on a video (or the reverse): rebuild in the right mode.
+    if (host && frameSite !== (isWatch() ? 'yt' : 'web')) teardown();
+    update();
+    if (host) toPanel(pageInfo());
+  });
+  document.addEventListener('fullscreenchange', () => { if (host && !retireIfDead()) update(); });
+  window.addEventListener('resize', () => { if (host) place(); });
+  // YouTube: restore the saved panel state and show it on watch pages (as before).
+  // Other sites: do nothing at all until open() is called.
+  const start = async () => {
+    await loadUi();
+    if (!retireIfDead()) update();
+  };
+  if (IS_YT) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+  }
 })();

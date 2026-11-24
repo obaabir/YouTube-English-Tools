@@ -28,6 +28,7 @@
     for (let i = 0; i < 10; i++) sec.insertAdjacentHTML('beforeend',
       `<div class="card"><div class="thumb" style="background:${colors[i % 6]}"></div><div><b>Recommended video ${i + 1}</b><br>Channel name<br>1.2M views</div></div>`);
     history.replaceState(null, '', '/watch?v=demo');
+    window.__etTestYouTube = true; // behave like www.youtube.com
     const store = {};
     window.chrome = {
       runtime: {

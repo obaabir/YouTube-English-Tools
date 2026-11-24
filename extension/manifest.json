@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "YouTube English Tools",
-  "version": "0.3.0",
-  "description": "Learn English from YouTube captions: synced transcript, word & sentence explanations with Bangla, and a saved vocabulary list.",
+  "name": "English Tools",
+  "version": "0.4.0",
+  "description": "Learn English anywhere — look up words, sentences, and idioms on any website with instant meaning, examples, and Bangla translation.",
   "minimum_chrome_version": "116",
   "permissions": ["storage"],
   "host_permissions": [
@@ -22,7 +22,7 @@
   "background": { "service_worker": "background.js", "type": "module" },
   "options_page": "options/options.html",
   "action": {
-    "default_title": "YouTube English Tools",
+    "default_title": "English Tools",
     "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
   },
   "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
@@ -35,14 +35,20 @@
     },
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["lib/captions.js", "content/content.js", "content/overlay.js"],
+      "js": ["lib/captions.js", "content/content.js", "content/overlay.js", "content/selection.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "exclude_matches": ["https://www.youtube.com/*"],
+      "js": ["content/overlay.js", "content/selection.js"],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
       "resources": ["sidepanel/sidepanel.html", "icons/logo.svg"],
-      "matches": ["https://www.youtube.com/*"]
+      "matches": ["http://*/*", "https://*/*"]
     }
   ]
 }
