@@ -95,12 +95,15 @@ button.link { border: none; background: none; padding: 0; text-decoration: under
 
 /* ---------- Coming-soon footer (stubs only) ---------- */
 .stubs {
-  flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-  padding: 8px 10px 10px; border-top: 1px solid var(--border); background: var(--bg-soft); font-size: 12px;
+  flex: none; display: flex; flex-wrap: nowrap; gap: 4px; align-items: center;
+  padding: 7px 10px; border-top: 1px solid var(--border); background: var(--bg-soft); font-size: 11px;
+  overflow-x: auto; scrollbar-width: none; /* one tidy row; scrolls sideways if very narrow */
 }
-.stubs-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
+.stubs::-webkit-scrollbar { display: none; }
+.stubs-label { flex: none; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
 .stubs button {
-  font-size: 12px; padding: 3px 9px; border-radius: 999px; background: transparent; border-color: var(--border);
+  flex: none; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: transparent;
+  border-color: var(--border); white-space: nowrap;
 }
 
 /* ---------- Overlay mode: inside the YouTube page, on the host's frosted glass ---------- */
