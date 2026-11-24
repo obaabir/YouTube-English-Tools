@@ -14,7 +14,20 @@
   let closed = false;   // close = hidden until next video or toolbar click (not saved)
 
   const isWatch = () => location.pathname === '/watch';
-  const save = () => chrome.storage.local.set({ [STORE_KEY]: ui });
+  // After the extension is reloaded/updated, this old copy keeps running in open tabs but can no
+  // longer use chrome.* ("Extension context invalidated"). Detect that and remove the stale panel.
+  const alive = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch { return false; } };
+  function retireIfDead() {
+    if (alive()) return false;
+    clearInterval(placeTimer);
+    if (host) host.remove();
+    return true;
+  }
+  const save = () => {
+    if (retireIfDead()) return;
+    try { chrome.storage.local.set({ [STORE_KEY]: ui }).catch(() => {}); } catch {}
+  };
+  let placeTimer = null;
   const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 
   const ICONS = {
@@ -200,14 +213,21 @@
     else setMinimized(!ui.minimized);
   });
 
-  document.addEventListener('yt-navigate-finish', () => { closed = false; update(); });
-  document.addEventListener('fullscreenchange', update);
+  document.addEventListener('yt-navigate-finish', () => { if (retireIfDead()) return; closed = false; update(); });
+  document.addEventListener('fullscreenchange', () => { if (!retireIfDead()) update(); });
   window.addEventListener('resize', place);
-  setInterval(() => { if (host && host.style.display !== 'none') place(); }, 1500);
+  placeTimer = setInterval(() => {
+    if (retireIfDead()) return;
+    if (host && host.style.display !== 'none') place();
+  }, 1500);
 
   const start = async () => {
-    const saved = (await chrome.storage.local.get(STORE_KEY))[STORE_KEY];
-    if (saved) ui = { ...ui, ...saved };
+    try {
+      const saved = (await chrome.storage.local.get(STORE_KEY))[STORE_KEY];
+      if (saved) ui = { ...ui, ...saved };
+    } catch {
+      if (retireIfDead()) return; // stale copy after an extension reload
+    }
     update();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
