@@ -31,7 +31,7 @@
     const store = {};
     window.chrome = {
       runtime: {
-        getURL: (p) => p.startsWith('sidepanel/') ? '/tests/harness.html?overlay=1&theme=dark&nokey=1' : '/extension/' + p,
+        getURL: (p) => p.startsWith('sidepanel/') ? '/tests/harness.html?overlay=1&theme=light&nokey=1' : '/extension/' + p,
         onMessage: { addListener() {} }
       },
       storage: { local: {  // persisted in localStorage so "remember position" can be tested across reloads

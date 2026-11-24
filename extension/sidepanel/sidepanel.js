@@ -242,15 +242,24 @@ document.addEventListener('mouseup', () => setTimeout(onSelectionDone, 0));
 document.addEventListener('keyup', (e) => { if (e.shiftKey) onSelectionDone(); });
 
 $('lookupBtn').addEventListener('click', () => selection && runLookup(selection));
-$('closeResult').addEventListener('click', () => { $('result').hidden = true; });
+// 50/50 split: transcript on top, lookup result slides up from below (animated in CSS).
+const openResult = () => $('transcriptView').classList.add('split');
+const closeResult = () => $('transcriptView').classList.remove('split');
+$('closeResult').addEventListener('click', closeResult);
+// After the split animation, keep the playing line centred in the (now smaller/larger) transcript.
+$('result').addEventListener('transitionend', (e) => {
+  if (e.propertyName === 'flex-grow' && activeIdx >= 0 && lineEls[activeIdx] && !hoverLines) {
+    lineEls[activeIdx].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+});
 
 let lookupToken = 0;
 async function runLookup(sel) {
   const token = ++lookupToken;
   const body = $('resultBody');
-  $('result').hidden = false;
+  openResult();
   body.textContent = '';
-  add(body, h('div', { class: 'quote' }, `“${sel.text}”`), h('div', { class: 'muted' }, 'Looking up…'));
+  add(body, h('div', { class: 'headline' }, sel.text), h('div', { class: 'muted small' }, 'Looking up…'));
   try {
     const { data, cached } = sel.mode === 'word' ? await lookupWord(sel.text) : await lookupSentence(sel.text);
     if (token !== lookupToken) return;
@@ -267,7 +276,7 @@ async function runLookup(sel) {
     } else {
       actions.append(h('button', { onclick: () => runLookup(sel) }, 'Retry'));
     }
-    add(body, h('div', { class: 'quote' }, `“${sel.text}”`),
+    add(body, h('div', { class: 'headline' }, sel.text),
       h('div', { class: 'notice err' }, err.message || String(err), actions));
   }
 }
@@ -275,6 +284,12 @@ async function runLookup(sel) {
 function field(label, value, cls) {
   if (!value) return null;
   return h('div', { class: 'field' }, h('b', {}, label + ': '), h('span', { class: cls }, value));
+}
+
+/** Stacked label + value row used in the lookup result. */
+function row(label, value, cls = '') {
+  if (!value) return null;
+  return h('div', { class: 'row' }, h('span', { class: 'label' }, label), h('div', { class: `value ${cls}` }, value));
 }
 
 function sourceInfo(sel) {
@@ -298,11 +313,13 @@ async function saveButton(item) {
 async function renderWord(body, d, sel) {
   const item = { term: d.term, type: 'word', meaning: d.meaning, example: d.example, bangla: d.bangla, ...sourceInfo(sel) };
   add(body, 
+    // 1. word (bold)  2. meaning  3. example  4. Bangla of the word  5. Bangla of the example
     h('h3', {}, d.term, d.partOfSpeech ? h('span', { class: 'badge' }, d.partOfSpeech) : null,
       h('span', { class: 'spacer' }), await saveButton(item)),
-    field('Meaning', d.meaning),
-    field('Example', d.example),
-    field('বাংলা', d.bangla, 'bn'),
+    row('Meaning', d.meaning),
+    row('Example', d.example, 'ex'),
+    row('বাংলা', d.bangla, 'bn'),
+    row('উদাহরণ (বাংলা)', d.exampleBangla, 'bn'),
     d.banglaError ? h('div', { class: 'muted small' }, d.banglaError) : null,
     d.note ? h('div', { class: 'muted small' }, d.note) : null
   );
@@ -317,10 +334,11 @@ function needsKeyNotice() {
 const badgeClass = (type) => 'badge' + (type === 'idiom' ? ' idiom' : type === 'phrasal verb' ? ' phrasal' : '');
 
 async function renderSentence(body, d, sel) {
-  add(body, 
-    h('div', { class: 'quote' }, `“${sel.text}”`),
-    field('Meaning', d.meaning),
-    field('বাংলা', d.bangla, 'bn'),
+  // 1. sentence (bold)  2. Bangla  3. (with a key) simple meaning + idioms / phrasal verbs
+  add(body,
+    h('div', { class: 'headline' }, sel.text),
+    row('বাংলা', d.bangla, 'bn'),
+    row('Simple meaning', d.meaning),
     h('h4', {}, 'Phrasal verbs, idioms & vocabulary')
   );
   if (d.needsKey) {

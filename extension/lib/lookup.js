@@ -49,6 +49,21 @@ async function run(kind, text) {
  * If the dictionary has no entry (e.g. some phrases) and a Gemini key is set, the AI explains it.
  */
 export async function lookupWord(term) {
+  const result = await lookupWordCore(term);
+  const d = result.data;
+  // Bangla translation of the example sentence (MyMemory, no key). Added to the cached entry.
+  if (d.example && !d.exampleBangla) {
+    try {
+      d.exampleBangla = await translateToBangla(d.example);
+      if (d.meaning && d.bangla) await cacheSet(`w:${normalizeKey(term)}`, d);
+    } catch {
+      // Optional extra; the main result is still shown.
+    }
+  }
+  return result;
+}
+
+async function lookupWordCore(term) {
   const key = `w:${normalizeKey(term)}`;
   const cached = await cacheGet(key);
   if (cached) return { data: cached.value, cached: true };

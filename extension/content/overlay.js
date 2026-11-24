@@ -23,25 +23,31 @@
     close: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
   };
 
+  const EASE = 'cubic-bezier(0.25, 0.46, 0.45, 0.94)';
   const CSS = `
     :host { all: initial; }
     .panel, .bubble {
       position: fixed; z-index: ${Z};
-      background: rgba(18, 18, 22, .62);
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
-      backdrop-filter: blur(22px) saturate(160%);
-      border: 1px solid rgba(255, 255, 255, .14);
-      box-shadow: 0 18px 50px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .06);
+      background: rgba(242, 240, 239, .85);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      backdrop-filter: blur(20px) saturate(140%);
+      border: 1px solid rgba(255, 255, 255, .7);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .06), inset 0 1px 0 rgba(255, 255, 255, .8);
     }
     /* Solid fallback when backdrop-filter is unsupported */
     @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-      .panel, .bubble { background: rgb(24, 24, 28); }
+      .panel, .bubble { background: #F2F0EF; }
     }
-    .panel { border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
+    .panel {
+      border-radius: 16px; overflow: hidden; display: flex; flex-direction: column;
+      transform-origin: top right; animation: panelIn 320ms ${EASE};
+    }
+    @keyframes panelIn { from { opacity: 0; transform: translateY(-8px) scale(.97); } to { opacity: 1; transform: none; } }
+    @keyframes bubbleIn { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
     .titlebar {
-      flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
-      color: #f4f4f5; font: 600 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
-      border-bottom: 1px solid rgba(255, 255, 255, .10); cursor: grab; user-select: none; touch-action: none;
+      flex: none; height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
+      color: #1a1a1a; font: 600 13px/1 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      border-bottom: 1px solid rgba(0, 0, 0, .07); cursor: grab; user-select: none; touch-action: none;
     }
     .titlebar.pinned { cursor: default; }
     .titlebar.dragging { cursor: grabbing; }
@@ -49,16 +55,18 @@
     .title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; }
     .tb {
       width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 8px;
-      background: transparent; color: rgba(244, 244, 245, .7); cursor: pointer; padding: 0;
+      background: transparent; color: rgba(26, 26, 26, .55); cursor: pointer; padding: 0;
+      transition: background 250ms ${EASE}, color 250ms ${EASE};
     }
-    .tb:hover { background: rgba(255, 255, 255, .10); color: #fff; }
-    .tb.on { color: #ef4444; }
-    .tb.close:hover { background: rgba(239, 68, 68, .85); color: #fff; }
-    iframe { flex: 1; border: 0; width: 100%; min-height: 0; background: transparent; color-scheme: dark; }
+    .tb:hover { background: rgba(0, 0, 0, .06); color: #1a1a1a; }
+    .tb.on { color: #e11d2e; }
+    .tb.close:hover { background: #e11d2e; color: #fff; }
+    iframe { flex: 1; border: 0; width: 100%; min-height: 0; background: transparent; color-scheme: light; }
     .panel.dragging iframe { pointer-events: none; }
     .bubble {
       width: 52px; height: 52px; border-radius: 50%; padding: 0; cursor: pointer;
-      display: grid; place-items: center; transition: transform .15s ease;
+      display: grid; place-items: center; animation: bubbleIn 300ms ${EASE};
+      transition: transform 250ms ${EASE};
     }
     .bubble:hover { transform: scale(1.08); }
     .bubble img { width: 32px; height: 32px; }
@@ -92,7 +100,7 @@
     titlebar.append(img, title, pinBtn, minBtn, closeBtn);
 
     frame = el('iframe');
-    frame.src = chrome.runtime.getURL('sidepanel/sidepanel.html?overlay=1&theme=dark');
+    frame.src = chrome.runtime.getURL('sidepanel/sidepanel.html?overlay=1&theme=light');
     panel.append(titlebar, frame);
 
     bubble = el('button', 'bubble');
