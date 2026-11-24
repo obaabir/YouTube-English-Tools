@@ -813,6 +813,14 @@ function switchView(view) {
 document.querySelectorAll('.tab').forEach((tab) =>
   tab.addEventListener('click', () => switchView(tab.dataset.view)));
 
+// Back (Vocabulary / Prompt) → main view: Transcript on YouTube, Prompt on other sites.
+const HOME_VIEW = SITE === 'web' ? 'prompt' : 'transcript';
+document.querySelectorAll('[data-back]').forEach((btn) => btn.addEventListener('click', () => {
+  switchView(HOME_VIEW);
+  // keep the T / V / P bar around the panel in step
+  if (OVERLAY) window.parent.postMessage({ source: 'ytet-panel', type: 'view', view: HOME_VIEW }, '*');
+}));
+
 const openSettings = () => chrome.runtime.openOptionsPage();
 $('openSettings').addEventListener('click', openSettings);
 

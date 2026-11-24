@@ -307,3 +307,7 @@ button.link { border: none; background: none; padding: 0; text-decoration: under
 
 /* ---------- Vocabulary: where a word was learned ---------- */
 .src-tag { font-size: 11px; color: var(--muted); margin: 1px 0 3px; }
+
+/* Back button (Vocabulary / Prompt): existing button style, top-left */
+.view > .back { flex: none; align-self: flex-start; }
+:root[data-site="web"] #promptView > .back { display: none; } /* Prompt is the main view outside YouTube */

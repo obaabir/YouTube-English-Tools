@@ -248,7 +248,13 @@
   // The panel page announces it has loaded → deliver queued messages.
   window.addEventListener('message', (e) => {
     if (!frame || e.source !== frame.contentWindow) return;
-    if (!e.data || e.data.source !== 'ytet-panel' || e.data.type !== 'ready') return;
+    if (!e.data || e.data.source !== 'ytet-panel') return;
+    if (e.data.type === 'view') { // Back button inside the panel: mark the matching T / V / P tab
+      activeView = e.data.view;
+      for (const t of tabs) t.classList.toggle('active', t.dataset.view === activeView);
+      return;
+    }
+    if (e.data.type !== 'ready') return;
     panelReady = true;
     const queued = outbox;
     outbox = [];

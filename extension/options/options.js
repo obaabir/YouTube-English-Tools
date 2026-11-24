@@ -116,3 +116,12 @@ $('clearCache').addEventListener('click', async () => {
 });
 
 load();
+
+// Back: close this Settings tab, returning to the page with the panel.
+$('back').addEventListener('click', async () => {
+  try {
+    const tab = await chrome.tabs.getCurrent();
+    if (tab && tab.id != null) { await chrome.tabs.remove(tab.id); return; }
+  } catch {}
+  if (history.length > 1) history.back(); else window.close();
+});
