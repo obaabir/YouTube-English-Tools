@@ -220,3 +220,14 @@ button.link { border: none; background: none; padding: 0; text-decoration: under
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* ---------- Overlay mode: compact layout ---------- */
+/* Header (tabs + settings) moves to the page's compact bar; transcript starts right below it. */
+:root.overlay .topbar,
+:root.overlay .meta,
+:root.overlay .now { display: none; }
+:root.overlay .view { padding: 0 8px 8px; gap: 8px; }
+:root.overlay .lines-wrap { min-height: 120px; }
+/* Lookup open: ~40% transcript / ~60% explain */
+.view.split .result { flex-grow: 1.5; }
+.plain { font-size: 13px; line-height: 1.55; margin: 0 0 8px; }

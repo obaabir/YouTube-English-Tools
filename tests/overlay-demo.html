@@ -31,6 +31,7 @@
     const store = {};
     window.chrome = {
       runtime: {
+        id: 'demo', // a live extension always has an id (overlay.js retires itself without one)
         getURL: (p) => p.startsWith('sidepanel/') ? '/tests/harness.html?overlay=1&theme=light&nokey=1' : '/extension/' + p,
         onMessage: { addListener() {} }
       },

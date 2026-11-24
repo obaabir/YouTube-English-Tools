@@ -311,6 +311,8 @@ function onSelectionDone() {
   if (!text || !inArea) return;
   const mode = classifySelection(text);
   if (!mode) return;
+  // Same text whose result is already open (e.g. mouseup after clicking Look up): don't show it twice.
+  if ($('transcriptView').classList.contains('split') && text.slice(0, 600) === shownText) return;
   selection = { text: text.slice(0, 600), mode, cueIndex: cueIndexFromNode(sel.anchorNode) };
   $('selMode').textContent = mode === 'word' ? 'Word' : 'Sentence';
   $('selText').textContent = `“${selection.text}”`;
@@ -342,7 +344,10 @@ document.addEventListener('keyup', (e) => { if (e.shiftKey) onSelectionDone(); }
 
 $('lookupBtn').addEventListener('click', () => selection && runLookup(selection));
 // 50/50 split: transcript on top, lookup result slides up from below (animated in CSS).
-const openResult = () => $('transcriptView').classList.add('split');
+const openResult = () => {
+  $('transcriptView').classList.add('split');
+  $('selbar').hidden = true; // the selected text is shown once, in bold, at the top of the result
+};
 const closeResult = () => { $('transcriptView').classList.remove('split'); clearPicks(); };
 $('closeResult').addEventListener('click', closeResult);
 // After the split animation, keep the playing line centred in the (now smaller/larger) transcript.
@@ -353,8 +358,10 @@ $('result').addEventListener('transitionend', (e) => {
 });
 
 let lookupToken = 0;
+let shownText = '';
 async function runLookup(sel) {
   const token = ++lookupToken;
+  shownText = sel.text;
   const body = $('resultBody');
   openResult();
   body.textContent = '';
@@ -481,7 +488,7 @@ async function renderSentence(body, d, sel) {
   add(body,
     h('div', { class: 'headline' }, sel.text),
     row('বাংলা', d.bangla, 'bn'),
-    row('Simple meaning', d.meaning),
+    d.meaning ? h('div', { class: 'plain' }, d.meaning) : null, // no section label
     h('h4', {}, 'Phrasal verbs, idioms & vocabulary')
   );
   if (d.needsKey) {
@@ -570,17 +577,27 @@ $('exportCsv').addEventListener('click', async () => {
 // ======================================================================
 // Tabs, settings, startup
 // ======================================================================
+function switchView(view) {
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
+  clearPicks();
+  $('transcriptView').hidden = view !== 'transcript';
+  $('vocabView').hidden = view !== 'vocab';
+  renderVocab();
+}
 document.querySelectorAll('.tab').forEach((tab) =>
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
-    clearPicks();
-    $('transcriptView').hidden = tab.dataset.view !== 'transcript';
-    $('vocabView').hidden = tab.dataset.view !== 'vocab';
-    renderVocab();
-  }));
+  tab.addEventListener('click', () => switchView(tab.dataset.view)));
 
 const openSettings = () => chrome.runtime.openOptionsPage();
 $('openSettings').addEventListener('click', openSettings);
+
+// Overlay mode: the compact header (T / V / ⚙) lives in the page around this iframe.
+if (OVERLAY) {
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || !e.data || e.data.source !== 'ytet-host') return;
+    if (e.data.type === 'view' && (e.data.view === 'transcript' || e.data.view === 'vocab')) switchView(e.data.view);
+    else if (e.data.type === 'settings') openSettings();
+  });
+}
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
