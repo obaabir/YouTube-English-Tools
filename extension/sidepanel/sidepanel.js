@@ -31,6 +31,7 @@ const conn = { tabId: null, port: null, gotMessage: false, retries: 0 };
 let windowId = null;
 let video = { status: 'idle', videoId: null, cues: [], track: null, title: '' };
 let activeIdx = -1;
+let lastTime = null, lastPaused = false; // last playback position from the tab (kept while paused)
 let lineEls = [];
 
 const isWatchUrl = (url) => /^https:\/\/www\.youtube\.com\/watch\?/.test(url || '');
@@ -102,7 +103,11 @@ function onTabMessage(msg) {
   conn.gotMessage = true;
   conn.retries = 0;
   if (msg.type === 'state') renderVideo(msg.state);
-  else if (msg.type === 'time') setActiveByTime(msg.t);
+  else if (msg.type === 'time') {
+    lastTime = msg.t;
+    lastPaused = !!msg.paused;
+    setActiveByTime(msg.t, lastPaused);
+  }
   else if (msg.type === 'audioChunk') handleAudioChunk(msg);
   else if (msg.type === 'audioError') { audioState.error = msg.message; updateAudioMode(); }
 }
@@ -121,6 +126,7 @@ const STATUS_TEXT = {
 };
 
 function renderVideo(state) {
+  if (state.videoId !== video.videoId) lastTime = null; // never reuse another video's position
   const sameCues = state.status === 'ready' && video.status === 'ready' &&
     state.videoId === video.videoId && state.cues && state.cues.length === video.cues.length;
   video = { cues: [], ...state };
@@ -359,6 +365,8 @@ function renderLines(cues) {
   });
   wrap.append(frag);
   clearPicks(); // new video → old line selection no longer applies
+  // Re-apply the current position right away (a paused video sends no new time updates).
+  if (lastTime != null && cues.length) setActiveByTime(lastTime, lastPaused);
 }
 
 let hoverLines = false;
@@ -368,9 +376,15 @@ $('lines').addEventListener('mouseleave', () => (hoverLines = false));
 $('now').addEventListener('mouseenter', () => (hoverNow = true));
 $('now').addEventListener('mouseleave', () => (hoverNow = false));
 
-function setActiveByTime(t) {
+function setActiveByTime(t, paused = false) {
   if (!video.cues.length) return;
-  const idx = cueIndexAt(video.cues, t);
+  let idx = cueIndexAt(video.cues, t);
+  // Paused between two lines: keep the line at/before the playback position highlighted.
+  if (idx < 0 && paused) {
+    for (let k = video.cues.length - 1; k >= 0; k--) {
+      if (video.cues[k].start <= t) { idx = k; break; }
+    }
+  }
   const now = $('now');
   if (idx === activeIdx) return;
   if (activeIdx >= 0 && lineEls[activeIdx]) lineEls[activeIdx].classList.remove('active');
