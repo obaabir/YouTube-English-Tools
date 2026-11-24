@@ -162,7 +162,7 @@
   }
 
   // ---------- audio backup ----------
-  // Only switched on by the panel when it is needed (no captions, or censored "[ __ ]" lines).
+  // Switched on by the panel's 🎧 toggle (used for videos without captions, or censored "[ __ ]" lines).
   // Records the sound of the playing video element itself in ~20 s WebM/Opus clips and hands
   // each clip to the panel. Nothing is downloaded; ads, pauses and seeks are skipped.
   const CHUNK_MS = 20000;
@@ -190,11 +190,22 @@
     let track;
     try {
       const s = audioStream(v);
-      track = s && s.getAudioTracks()[0];
+      track = s && s.getAudioTracks().find((t) => t.readyState === 'live');
     } catch {
       track = null;
     }
+    // The audio track can appear a moment after playback starts (fresh page, after an ad, new video):
+    // retry for ~15 s before giving up. Capture comes from the video itself, so speakers vs
+    // headphones (or none) makes no difference.
+    if (!track && typeof MediaRecorder !== 'undefined' && (audio.noTrack || 0) < 10) {
+      audio.noTrack = (audio.noTrack || 0) + 1;
+      audio.stream = null; // ask the video for a fresh stream next time
+      clearTimeout(audio.retry);
+      audio.retry = setTimeout(startChunk, 1500);
+      return;
+    }
     if (!track || typeof MediaRecorder === 'undefined') {
+      audio.noTrack = 0;
       post({ type: 'audioError', message: 'This video\'s sound cannot be captured.' });
       audio.on = false;
       return;
@@ -220,6 +231,7 @@
       }
       startChunk(); // continue with the next clip if still playing
     };
+    audio.noTrack = 0;
     audio.rec = rec;
     audio.meta = meta;
     rec.start();
@@ -237,6 +249,7 @@
   }
   function setAudio(on) {
     audio.on = !!on;
+    if (!audio.on) { clearTimeout(audio.retry); audio.noTrack = 0; }
     if (audio.on) startChunk(); else stopChunk(false);
   }
   document.addEventListener('play', (e) => { if (e.target === mainVideo()) startChunk(); }, true);

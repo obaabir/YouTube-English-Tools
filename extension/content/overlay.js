@@ -16,7 +16,7 @@
   const TOP = 64;      // just below YouTube's header
   const MARGIN = 8;
   const Z = 2147483000; // above YouTube's own layers
-  let host, panel, titlebar, frame, bubble, pinBtn, logoBtn, bar, tabs = [];
+  let host, panel, titlebar, frame, bubble, pinBtn, logoBtn, bar, audioBtn, tabs = [];
   let ui = { minimized: false, pinned: false, pos: null }; // pos = {x, y} (left/top in px)
   let closed = false;   // close = hidden until next video or toolbar click (not saved)
   let activated = false; // opened by the selection icon / toolbar icon (needed outside YouTube watch pages)
@@ -50,6 +50,7 @@
     pin: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg>',
     min: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
     gear: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    phones: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
     close: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
   };
 
@@ -118,6 +119,8 @@
     }
     .tb:hover { background: rgba(0, 0, 0, .06); color: #1a1a1a; }
     .tb.on { color: #e11d2e; }
+    .tb.audio.listening { color: #16a34a; }        /* 🎧 ON: green, no glow */
+    .tb.audio.listening:hover { color: #15803d; }
     .tb.close:hover { background: #e11d2e; color: #fff; }
     iframe { flex: 1; border: 0; width: 100%; min-height: 0; background: transparent; color-scheme: light; }
     .panel.dragging iframe { pointer-events: none; }
@@ -184,15 +187,21 @@
     bar.append(tabT, tabV, tabP, el('span', 'sep'), pinBtn, gearBtn);
 
     const drag = el('div', 'drag');
+    // 🎧 audio listening toggle (YouTube videos only). State + tooltip come from the panel.
+    audioBtn = el('button', 'tb audio', ICONS.phones);
+    audioBtn.title = 'Audio listening: off – click to build subtitles from the video\'s audio';
+    audioBtn.setAttribute('aria-label', audioBtn.title);
+    audioBtn.setAttribute('aria-pressed', 'false');
     const minBtn = el('button', 'tb min', ICONS.min);
     minBtn.title = 'Minimize'; minBtn.setAttribute('aria-label', 'Minimize');
     const closeBtn = el('button', 'tb close', ICONS.close);
     closeBtn.title = 'Close (reopen with the toolbar icon)'; closeBtn.setAttribute('aria-label', 'Close');
-    titlebar.append(logoBtn, bar, drag, minBtn, closeBtn);
+    titlebar.append(logoBtn, bar, drag, audioBtn, minBtn, closeBtn);
 
     frame = el('iframe');
     panelReady = false;
     frameSite = isWatch() ? 'yt' : 'web';
+    audioBtn.classList.toggle('hidden', frameSite !== 'yt');
     frame.src = chrome.runtime.getURL('sidepanel/sidepanel.html?overlay=1&theme=light&site=' + frameSite);
     panel.append(titlebar, frame);
 
@@ -210,6 +219,7 @@
     }
     setView(activeView || (isWatch() ? 'transcript' : 'prompt'));
     gearBtn.addEventListener('click', () => { toPanel({ type: 'settings' }); setBar(false); });
+    audioBtn.addEventListener('click', () => toPanel({ type: 'audioToggle' }));
     // Collapse the bar on any click outside it (page or panel iframe → window loses focus).
     root.addEventListener('pointerdown', (e) => {
       if (!e.composedPath().some((n) => n === bar || n === logoBtn)) setBar(false);
@@ -249,6 +259,15 @@
   window.addEventListener('message', (e) => {
     if (!frame || e.source !== frame.contentWindow) return;
     if (!e.data || e.data.source !== 'ytet-panel') return;
+    if (e.data.type === 'audio' && audioBtn) { // 🎧 state from the panel
+      const on = e.data.on === true;
+      audioBtn.classList.toggle('listening', on);
+      audioBtn.setAttribute('aria-pressed', String(on));
+      audioBtn.title = typeof e.data.title === 'string' && e.data.title ? e.data.title.slice(0, 300)
+        : (on ? 'Audio listening: on' : 'Audio listening: off');
+      audioBtn.setAttribute('aria-label', audioBtn.title);
+      return;
+    }
     if (e.data.type === 'view') { // Back button inside the panel: mark the matching T / V / P tab
       activeView = e.data.view;
       for (const t of tabs) t.classList.toggle('active', t.dataset.view === activeView);

@@ -126,7 +126,7 @@ const STATUS_TEXT = {
 };
 
 function renderVideo(state) {
-  if (state.videoId !== video.videoId) lastTime = null; // never reuse another video's position
+  if (state.videoId !== video.videoId) { lastTime = null; clearSession(); } // never reuse another video's position or results
   const sameCues = state.status === 'ready' && video.status === 'ready' &&
     state.videoId === video.videoId && state.cues && state.cues.length === video.cues.length;
   video = { cues: [], ...state };
@@ -144,8 +144,10 @@ function renderVideo(state) {
   let [kind, text] = STATUS_TEXT[state.status] || ['err', state.message || 'Something went wrong.'];
   if (state.status === 'needs_cc') kind = 'warn';
   if (FILL_STATUSES.includes(state.status) && audioPref) {
-    text = (state.status === 'no_captions' ? 'No captions for this video. ' : (state.message || '') + ' Meanwhile: ') +
-      'The transcript is built from the audio while the video plays (new lines about every 20 s).';
+    const lead = state.status === 'no_captions' ? 'No captions for this video. ' : (state.message || '') + ' Or: ';
+    text = lead + (audioState.listening
+      ? 'Building subtitles from the audio while the video plays (new lines about every 20 s).'
+      : 'Click the 🎧 icon at the top to build English subtitles from the audio.');
   }
   if (text) {
     box.className = `notice ${kind}`;
@@ -178,7 +180,7 @@ function renderVideo(state) {
 // ======================================================================
 const FILL_STATUSES = ['no_captions', 'needs_cc'];
 let audioPref = true; // Settings → "Audio backup"
-const audioState = { videoId: null, mode: null, fill: [], fixes: {}, busy: 0, error: '', note: '' };
+const audioState = { videoId: null, mode: null, listening: false, fill: [], fixes: {}, busy: 0, error: '', note: '' };
 const hasCensor = (t) => /\[\s*_+\s*\]/.test(t || '');
 const audioKey = (vid) => `audio:${vid}`;
 let pendingFillRender = false;
@@ -192,7 +194,7 @@ async function loadAudioPref() {
 
 async function audioOnState(state) {
   if (state.videoId !== audioState.videoId) { // new video: restore earlier audio results
-    Object.assign(audioState, { videoId: state.videoId, fill: [], fixes: {}, error: '', note: '' });
+    Object.assign(audioState, { videoId: state.videoId, listening: false, fill: [], fixes: {}, error: '', note: '' });
     if (state.videoId) {
       try {
         const saved = await cacheGet(audioKey(state.videoId));
@@ -243,7 +245,7 @@ $('lines').addEventListener('mouseleave', () => { if (pendingFillRender) showFil
 
 function updateAudioMode() {
   let mode = null;
-  if (audioPref && video.videoId && !audioState.error) {
+  if (audioPref && audioState.listening && video.videoId && !audioState.error) {
     if (FILL_STATUSES.includes(video.status)) mode = 'fill';
     else if (video.status === 'ready' &&
       video.cues.some((c) => hasCensor(c.text) && !c.audioFixed && (c.audioTries || 0) < 2)) mode = 'fix';
@@ -262,13 +264,26 @@ function renderAudioChip() {
   else if (audioState.mode === 'fill') text = audioState.busy ? '🎧 Transcribing the audio…' : '🎧 Listening… (plays → new lines every ~20 s)';
   else if (audioState.mode === 'fix') text = audioState.busy ? '🎧 Recovering censored words from the audio…' : '🎧 Censored words will be filled in from the audio as the video plays';
   if (audioState.note && !audioState.error) text += ` · ${audioState.note}`;
-  // Slim bar: only the icon is shown; the full message is the tooltip.
-  chip.textContent = text ? '🎧' : '';
-  chip.title = text.replace(/^🎧\s*/, '');
-  chip.setAttribute('aria-label', chip.title);
-  chip.hidden = !text;
-  chip.classList.toggle('err', !!audioState.error);
-  $('transcriptView').classList.toggle('has-chip', !!text);
+  // The 🎧 icon lives in the panel header (around this iframe): send it the state + tooltip.
+  chip.hidden = true;
+  let title = text.replace(/^🎧\s*/, '');
+  if (!audioState.listening) {
+    title = audioPref ? 'Audio listening: off – click to build subtitles from the video\'s audio'
+      : 'Audio listening is turned off in Settings (Audio backup)';
+  } else if (!title) {
+    title = 'Audio listening: on – nothing to do here (this video already has complete captions)';
+  }
+  if (OVERLAY) window.parent.postMessage({ source: 'ytet-panel', type: 'audio', on: audioState.listening, title }, '*');
+}
+
+function toggleListening() {
+  if (!audioPref) { audioState.listening = false; renderAudioChip(); return; } // switched off in Settings
+  audioState.listening = !audioState.listening;
+  audioState.error = '';
+  audioState.note = '';
+  if (audioState.listening) video.cues.forEach((c) => { c.audioTries = 0; }); // give censored lines a fresh try
+  renderVideo({ ...video }); // refresh the "no captions" message
+  updateAudioMode();
 }
 
 function saveAudio() {
@@ -831,7 +846,12 @@ if (OVERLAY) {
     const d = e.data;
     if (d.type === 'view') switchView(d.view);
     else if (d.type === 'settings') openSettings();
-    else if (d.type === 'page') pageInfo = { url: str(d.url, 2000), title: str(d.title, 300) };
+    else if (d.type === 'audioToggle') toggleListening();
+    else if (d.type === 'page') {
+      const url = str(d.url, 2000);
+      if (pageInfo.url && url !== pageInfo.url && SITE === 'web') clearSession(); // new page → fresh panel
+      pageInfo = { url, title: str(d.title, 300) };
+    }
     else if (d.type === 'explain' && typeof d.text === 'string') {
       switchView('prompt');
       $('promptInput').value = d.text.slice(0, 500);
@@ -892,6 +912,7 @@ async function explainInPrompt(raw, info = {}) {
     }
   };
   $('chatEmpty').hidden = true;
+  $('chat').querySelectorAll('.card').forEach((c) => c.remove()); // only the newest explanation is kept
   const body = h('div', { class: 'card-body' });
   const card = h('div', { class: 'card' }, body);
   $('chat').append(card);
@@ -939,6 +960,18 @@ async function explainInPrompt(raw, info = {}) {
     add(body, h('div', { class: 'headline' }, text), h('div', { class: 'notice err' }, err.message || String(err), actions));
   }
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+/** Forget earlier explanations: Prompt cards, the transcript result and the selection bar. */
+function clearSession() {
+  const chat = $('chat');
+  if (chat) { chat.querySelectorAll('.card').forEach((c) => c.remove()); $('chatEmpty').hidden = false; }
+  if ($('promptInput')) $('promptInput').value = '';
+  lookupToken++;                       // ignore answers still on their way
+  shownText = '';
+  $('resultBody').textContent = '';
+  $('selbar').hidden = true;
+  $('transcriptView').classList.remove('split');
 }
 
 function submitPrompt() {

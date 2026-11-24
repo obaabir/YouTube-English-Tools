@@ -1,6 +1,6 @@
 // Runs on every website (top frame). Deliberately tiny:
 //   • watches for a finished text selection (mouseup)
-//   • shows a small round logo icon next to it — nothing else happens until the icon is clicked
+//   • shows a small red "E" (Explain) button next to it — nothing else happens until it is clicked
 //   • on click, hands the text (and the sentence around it) to overlay.js, which opens the panel
 // It never explains automatically, never blocks copy, and never touches page styles (closed shadow DOM).
 (() => {
@@ -9,7 +9,7 @@
   globalThis.__etSelectionLoaded = true;
 
   const EASE = 'cubic-bezier(0.25, 0.46, 0.45, 0.94)';
-  const SIZE = 32;
+  const SIZE = 28;
   let host = null;
   let btn = null;
   let current = null; // { text, context, url, title }
@@ -25,9 +25,9 @@
       :host { all: initial; }
       .btn {
         position: fixed; z-index: 2147483001; width: ${SIZE}px; height: ${SIZE}px; padding: 0; margin: 0;
-        border-radius: 50%; border: 1px solid rgba(255, 255, 255, .75); cursor: pointer;
-        background: rgba(242, 240, 239, .92); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-        box-shadow: 0 6px 18px rgba(0, 0, 0, .18), 0 1px 3px rgba(0, 0, 0, .08);
+        border-radius: 50%; border: 0; cursor: pointer;
+        background: #e11d2e; color: #fff; font: 700 14px/1 Inter, -apple-system, "Segoe UI", Arial, sans-serif;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, .18);
         display: grid; place-items: center;
         opacity: 0; transform: scale(.85); pointer-events: none;
         transition: opacity 150ms ease-in, transform 150ms ease-in;
@@ -37,17 +37,13 @@
         transition: opacity 200ms ${EASE}, transform 200ms ${EASE};
       }
       .btn:hover { transform: scale(1.08); }
-      .btn img { width: 20px; height: 20px; pointer-events: none; }
     `;
     btn = document.createElement('button');
     btn.className = 'btn';
     btn.type = 'button';
-    btn.title = 'Explain with English Tools';
+    btn.title = 'Explain (English Tools)';
     btn.setAttribute('aria-label', 'Explain the selected text with English Tools');
-    const img = document.createElement('img');
-    img.alt = '';
-    img.src = chrome.runtime.getURL('icons/logo.svg');
-    btn.append(img);
+    btn.textContent = 'E';
     root.append(style, btn);
     (document.body || document.documentElement).append(host);
 
