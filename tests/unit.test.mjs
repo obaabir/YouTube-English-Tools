@@ -176,3 +176,15 @@ test('Gemini asks gemini-3.8-flash for low reasoning; flash-lite gets no extra p
   assert.equal(bodies[1].model, 'gemini-3.5-flash-lite');
   assert.equal('reasoning_effort' in bodies[1], false);
 });
+
+test('Gemini remembers the working key header (no second failed try)', async () => {
+  const headers = [];
+  globalThis.fetch = async (url, init) => {
+    headers.push(init.headers.authorization ? 'bearer' : 'goog');
+    if (init.headers.authorization) return new Response(JSON.stringify({ error: { message: 'bad' } }), { status: 401 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });
+  };
+  await geminiProvider.complete({ apiKey: 'k', model: '' }, 's', 'u');
+  await geminiProvider.complete({ apiKey: 'k', model: '' }, 's', 'u');
+  assert.deepEqual(headers, ['bearer', 'goog', 'goog']); // second lookup: one request only
+});

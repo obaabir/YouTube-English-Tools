@@ -316,6 +316,26 @@ function onSelectionDone() {
   $('selText').textContent = `“${selection.text}”`;
   $('selText').title = selection.text;
   $('selbar').hidden = false;
+  // Speed: start the lookup in the background right away; "Look up" then reuses it.
+  clearTimeout(prefetchTimer);
+  const s = selection;
+  prefetchTimer = setTimeout(() => startLookup(s), 250);
+}
+let prefetchTimer = null;
+
+// Lookups shared between the background prefetch and the Look up button (no double requests).
+const inflight = new Map();
+function startLookup(sel) {
+  const ctx = sel.mode === 'word' ? contextFor(sel.cueIndex) : '';
+  const key = `${sel.mode}|${sel.text}|${ctx}`;
+  let entry = inflight.get(key);
+  if (entry) return entry;
+  entry = { bangla: null, onBangla: null };
+  const onBangla = (bn) => { entry.bangla = bn; if (entry.onBangla) entry.onBangla(bn); };
+  entry.promise = sel.mode === 'word' ? lookupWord(sel.text, ctx) : lookupSentence(sel.text, onBangla);
+  inflight.set(key, entry);
+  entry.promise.then(() => {}, () => {}).then(() => inflight.delete(key)); // finished → later calls hit the cache
+  return entry;
 }
 document.addEventListener('mouseup', () => setTimeout(onSelectionDone, 0));
 document.addEventListener('keyup', (e) => { if (e.shiftKey) onSelectionDone(); });
@@ -338,11 +358,28 @@ async function runLookup(sel) {
   const body = $('resultBody');
   openResult();
   body.textContent = '';
-  add(body, h('div', { class: 'headline' }, sel.text), h('div', { class: 'muted small' }, 'Looking up…'));
+  const status = h('div', { class: 'muted small' }, 'Looking up…');
+  add(body, h('div', { class: 'headline' }, sel.text), status);
+  // Live timer so a slow answer never looks frozen.
+  const started = Date.now();
+  let label = 'Looking up…';
+  const tick = setInterval(() => {
+    if (token !== lookupToken) return clearInterval(tick);
+    status.textContent = `${label} ${((Date.now() - started) / 1000).toFixed(1)}s`;
+  }, 200);
+  const entry = startLookup(sel);
+  // Sentence: show the quick Bangla translation as soon as it arrives, while the AI finishes.
+  entry.onBangla = (bn) => {
+    if (token !== lookupToken || !bn) return;
+    body.textContent = '';
+    add(body, h('div', { class: 'headline' }, sel.text), row('বাংলা', bn, 'bn'),
+      h('h4', {}, 'Phrasal verbs, idioms & vocabulary'), status);
+    label = 'Finding idioms & phrasal verbs…';
+  };
+  if (entry.bangla) entry.onBangla(entry.bangla);
   try {
-    const { data, cached } = sel.mode === 'word'
-      ? await lookupWord(sel.text, contextFor(sel.cueIndex))
-      : await lookupSentence(sel.text);
+    const { data, cached } = await entry.promise;
+    clearInterval(tick);
     if (token !== lookupToken) return;
     body.textContent = '';
     if (sel.mode === 'word') await renderWord(body, data, sel);
@@ -360,6 +397,7 @@ async function runLookup(sel) {
       });
     }
   } catch (err) {
+    clearInterval(tick);
     if (token !== lookupToken) return;
     body.textContent = '';
     const actions = h('div', { class: 'actions' });

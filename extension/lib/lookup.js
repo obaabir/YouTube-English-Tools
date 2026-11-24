@@ -17,8 +17,8 @@ If it has several common meanings, give the most common one.`;
 const sentencePrompt = (text) => `Sentence (from a YouTube video's captions): "${text}"
 
 Return JSON exactly in this shape:
-{"meaning": "<what the sentence means, in simple English>", "bangla": "<natural Bangla translation>", "items": [{"term": "<expression in base form, e.g. 'give up'>", "type": "phrasal verb" | "idiom" | "vocabulary", "explanation": "<one short line in simple English>", "example": "<one new example sentence>", "bangla": "<Bangla meaning>"}]}
-In "items" include every phrasal verb and idiom in the sentence, plus up to 5 useful or less-common vocabulary words. Skip very basic words (the, is, go, good…). Use [] if there are none.`;
+{"meaning": "<what the sentence means, in simple English, one short sentence>", "bangla": "<natural Bangla translation>", "items": [{"term": "<expression in base form, e.g. 'give up'>", "type": "phrasal verb" | "idiom" | "vocabulary", "explanation": "<max 12 words, simple English>", "example": "<one short new example sentence>", "bangla": "<Bangla meaning, a few words>"}]}
+In "items" include every phrasal verb and idiom in the sentence, plus at most 3 useful or less-common vocabulary words. Skip very basic words (the, is, go, good…). Use [] if there are none. Keep everything short.`;
 
 async function run(kind, text) {
   const key = `${kind}:${normalizeKey(text)}`;
@@ -132,17 +132,30 @@ async function lookupWordCore(term) {
  * Sentence: with a Gemini key → AI meaning, Bangla and idiom/phrasal-verb extraction.
  * Without a key → Bangla translation from MyMemory; the idiom section asks for a key.
  */
-export async function lookupSentence(text) {
+export async function lookupSentence(text, onBangla) {
   const settings = await getSettings();
   if (settings.apiKey) {
+    const cached = await cacheGet(`s:${normalizeKey(text)}`);
+    if (cached) return { data: cached.value, cached: true };
+    // Speed: the free Bangla translation usually arrives well before the AI answer,
+    // so it is shown at once (onBangla) while the AI works on meaning + idioms.
+    let aiDone = false;
+    const quickBangla = translateToBangla(text).then((bn) => {
+      if (!aiDone && onBangla) onBangla(bn);
+      return bn;
+    });
+    quickBangla.catch(() => {});
     try {
-      return await run('s', text);
+      const out = await run('s', text);
+      aiDone = true;
+      return out;
     } catch (err) {
+      aiDone = true;
       // AI busy / over quota / offline: still give the Bangla translation (MyMemory, no key),
       // and say why idioms are missing. Not cached, so Retry asks the AI again.
       if (!['BUSY', 'RATE_LIMIT', 'TIMEOUT', 'NETWORK'].includes(err.code)) throw err;
       let bangla;
-      try { bangla = await translateToBangla(text); } catch { throw err; }
+      try { bangla = await quickBangla; } catch { throw err; }
       return { data: { meaning: '', bangla, items: [], aiError: err.message }, cached: false };
     }
   }

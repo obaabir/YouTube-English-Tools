@@ -83,9 +83,11 @@ $('test').addEventListener('click', async () => {
   const s = readForm();
   if (!(await ensureHostPermission(s))) return;
   setStatus('Testing…');
+  const t0 = performance.now();
   try {
     await testConnection(s);
-    setStatus('Connection works ✓', 'ok');
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    setStatus(`Connection works ✓ (answered in ${secs}s)`, 'ok');
   } catch (err) {
     setStatus(err.message, 'err');
   }

@@ -50,17 +50,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // gemini-3.5-flash-lite already defaults to "minimal" (fastest), so nothing is sent for it.
 const FAST_REASONING = { 'gemini-3.8-flash': 'low' };
 
+// Which way of sending the key worked last time, so later requests don't pay for a failed try.
+let useGoogHeader = false;
+
 async function completeOnce(apiKey, model, system, user) {
   const effort = FAST_REASONING[model];
   const settings = { apiKey, model, baseUrl: BASE_URL, extraBody: effort ? { reasoning_effort: effort } : undefined };
+  const goog = { ...settings, authHeaders: { 'x-goog-api-key': apiKey } };
+  if (useGoogHeader) return openaiProvider.complete(goog, system, user);
   try {
     // Documented way for this endpoint: Authorization: Bearer <key>.
     return await openaiProvider.complete(settings, system, user);
   } catch (err) {
-    // If the key is refused as a Bearer token, retry with Google's own API-key header.
+    // If the key is refused as a Bearer token, retry with Google's own API-key header (and remember).
     const keyProblem = err instanceof LookupError &&
       (err.code === 'AUTH' || (err.code === 'HTTP' && /\b(400|401)\b/.test(err.message)));
     if (!keyProblem) throw err;
-    return openaiProvider.complete({ ...settings, authHeaders: { 'x-goog-api-key': apiKey } }, system, user);
+    const out = await openaiProvider.complete(goog, system, user);
+    useGoogHeader = true;
+    return out;
   }
 }
