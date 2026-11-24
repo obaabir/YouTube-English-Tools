@@ -97,7 +97,18 @@ async function lookupWordCore(term) {
  */
 export async function lookupSentence(text) {
   const settings = await getSettings();
-  if (settings.apiKey) return run('s', text);
+  if (settings.apiKey) {
+    try {
+      return await run('s', text);
+    } catch (err) {
+      // AI busy / over quota / offline: still give the Bangla translation (MyMemory, no key),
+      // and say why idioms are missing. Not cached, so Retry asks the AI again.
+      if (!['BUSY', 'RATE_LIMIT', 'TIMEOUT', 'NETWORK'].includes(err.code)) throw err;
+      let bangla;
+      try { bangla = await translateToBangla(text); } catch { throw err; }
+      return { data: { meaning: '', bangla, items: [], aiError: err.message }, cached: false };
+    }
+  }
 
   const key = `sb:${normalizeKey(text)}`;
   const cached = await cacheGet(key);

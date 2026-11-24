@@ -135,3 +135,31 @@ test('parseMyMemory returns Bangla, flags quota and errors', () => {
     (e) => e.code === 'RATE_LIMIT');
   assert.throws(() => parseMyMemory(500, null), (e) => e.code === 'HTTP');
 });
+
+// ---------- Gemini: busy (503) → retry, then fallback model ----------
+import { geminiProvider } from '../extension/lib/providers/gemini.js';
+
+function mockFetch(responses) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body.model);
+    const r = responses.shift();
+    return new Response(JSON.stringify(r.body), { status: r.status });
+  };
+  return calls;
+}
+const ok = { status: 200, body: { choices: [{ message: { content: '{"ok":true}' } }] } };
+const busy = { status: 503, body: { error: { message: 'This model is currently experiencing high demand.' } } };
+
+test('Gemini retries a busy model, then falls back to the other free model', async () => {
+  const calls = mockFetch([busy, busy, ok]);
+  const out = await geminiProvider.complete({ apiKey: 'k', model: 'gemini-3.8-flash' }, 's', 'u');
+  assert.equal(out, '{"ok":true}');
+  assert.deepEqual(calls, ['gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+});
+
+test('Gemini gives a clear BUSY error when every model is busy', async () => {
+  mockFetch([busy, busy, busy, busy]);
+  await assert.rejects(geminiProvider.complete({ apiKey: 'k', model: '' }, 's', 'u'), (e) => e.code === 'BUSY');
+});

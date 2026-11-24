@@ -424,6 +424,12 @@ async function renderSentence(body, d, sel) {
     add(body, needsKeyNotice());
     return;
   }
+  if (d.aiError) { // AI was busy: Bangla above still shown
+    add(body, h('div', { class: 'notice warn' },
+      `Idioms & phrasal verbs are not available right now. ${d.aiError}`,
+      h('div', { class: 'actions' }, h('button', { onclick: () => runLookup(sel) }, 'Retry'))));
+    return;
+  }
   if (!d.items.length) {
     add(body, h('div', { class: 'muted' }, 'None found in this sentence.'));
     return;

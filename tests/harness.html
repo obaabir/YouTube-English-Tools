@@ -79,6 +79,8 @@ function fakeFetch(url, init = {}) {
     return respond({ responseStatus: 200, responseData: { translatedText: 'অপেক্ষা করার জন্য ধন্যবাদ' } });
   }
   log.push({ fetch: url, headers: init.headers, body: JSON.parse(init.body) });
+  if (new URLSearchParams(location.search).has('busy')) // simulate an overloaded AI (HTTP 503)
+    return respond({ error: { message: 'This model is currently experiencing high demand.' } }, 503);
   const user = JSON.parse(init.body).messages[0].content;
   const json = user.startsWith('Sentence')
     ? { meaning: 'I will check the problem and I will keep supporting you.', bangla: 'আমি বিষয়টা খতিয়ে দেখব, আমি তোমাকে ছেড়ে দেব না।',

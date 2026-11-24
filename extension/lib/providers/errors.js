@@ -1,6 +1,6 @@
 // Shared error type so the UI can show a clear message for each failure kind.
 export class LookupError extends Error {
-  /** @param {'NO_KEY'|'AUTH'|'RATE_LIMIT'|'NETWORK'|'TIMEOUT'|'HTTP'|'REFUSAL'|'BAD_RESPONSE'|'PERMISSION'} code */
+  /** @param {'NO_KEY'|'AUTH'|'RATE_LIMIT'|'BUSY'|'NETWORK'|'TIMEOUT'|'HTTP'|'REFUSAL'|'BAD_RESPONSE'|'PERMISSION'} code */
   constructor(code, message) {
     super(message);
     this.code = code;
@@ -34,6 +34,8 @@ export async function postJson(url, headers, body, timeoutMs = 60000) {
       throw new LookupError('AUTH', `The API key was rejected (HTTP ${res.status}). Check it in Settings.`);
     if (res.status === 429)
       throw new LookupError('RATE_LIMIT', 'Rate limit or quota reached. Wait a moment and try again.');
+    if ([500, 502, 503, 504].includes(res.status))
+      throw new LookupError('BUSY', 'The AI service is busy right now (high demand). Please try again in a minute.');
     throw new LookupError('HTTP', `Provider error (HTTP ${res.status}): ${detail}`);
   }
   if (!data) throw new LookupError('BAD_RESPONSE', 'The provider returned an unreadable response.');
