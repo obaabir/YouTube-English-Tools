@@ -823,7 +823,6 @@ function switchView(view) {
   $('vocabView').hidden = view !== 'vocab';
   $('promptView').hidden = view !== 'prompt';
   renderVocab();
-  if (view === 'prompt') setTimeout(() => $('promptInput').focus({ preventScroll: true }), 0);
 }
 document.querySelectorAll('.tab').forEach((tab) =>
   tab.addEventListener('click', () => switchView(tab.dataset.view)));
@@ -854,7 +853,6 @@ if (OVERLAY) {
     }
     else if (d.type === 'explain' && typeof d.text === 'string') {
       switchView('prompt');
-      $('promptInput').value = d.text.slice(0, 500);
       explainInPrompt(d.text, { context: str(d.context, 600), url: str(d.url, 2000), title: str(d.title, 300) });
     }
   });
@@ -966,7 +964,6 @@ async function explainInPrompt(raw, info = {}) {
 function clearSession() {
   const chat = $('chat');
   if (chat) { chat.querySelectorAll('.card').forEach((c) => c.remove()); $('chatEmpty').hidden = false; }
-  if ($('promptInput')) $('promptInput').value = '';
   lookupToken++;                       // ignore answers still on their way
   shownText = '';
   $('resultBody').textContent = '';
@@ -974,12 +971,3 @@ function clearSession() {
   $('transcriptView').classList.remove('split');
 }
 
-function submitPrompt() {
-  const v = $('promptInput').value;
-  if (!v.trim()) return;
-  explainInPrompt(v, { url: pageInfo.url, title: pageInfo.title });
-}
-$('promptBtn').addEventListener('click', submitPrompt);
-$('promptInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitPrompt(); } // Shift+Enter = new line
-});

@@ -17,7 +17,7 @@
   const MARGIN = 8;
   const Z = 2147483000; // above YouTube's own layers
   let host, panel, titlebar, frame, bubble, pinBtn, logoBtn, bar, audioBtn, tabs = [];
-  let ui = { minimized: false, pinned: false, pos: null }; // pos = {x, y} (left/top in px)
+  let ui = { minimized: false, pinned: false, pos: null, bubblePos: null }; // pos / bubblePos = {x, y} (left/top in px)
   let closed = false;   // close = hidden until next video or toolbar click (not saved)
   let activated = false; // opened by the selection icon / toolbar icon (needed outside YouTube watch pages)
   let uiLoaded = false;
@@ -77,7 +77,7 @@
     @keyframes bubbleIn { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
     /* Compact header: logo icon (opens the slide-out bar) … drag space … minimize, close */
     .titlebar {
-      flex: none; height: 24px; display: flex; align-items: center; gap: 4px; padding: 3px 6px 0 9px; /* 24px = icon height: no empty strip under the icons */
+      flex: none; height: 18px; display: flex; align-items: center; gap: 3px; padding: 2px 6px 0 8px; /* thin bezel strip with small icons */
       color: #1a1a1a; font: 600 12px/1 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       cursor: grab; user-select: none; touch-action: none;
     }
@@ -85,13 +85,13 @@
     .titlebar.dragging { cursor: grabbing; }
     .drag { flex: 1; align-self: stretch; }
     .logo {
-      flex: none; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+      flex: none; width: 18px; height: 18px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
       display: grid; place-items: center; background: transparent;
       transition: background 250ms ${EASE}, transform 250ms ${EASE};
     }
     .logo:hover { background: rgba(0, 0, 0, .06); }
     .logo.open { background: rgba(225, 29, 46, .10); }
-    .logo img { width: 19px; height: 19px; pointer-events: none; }
+    .logo img { width: 15px; height: 15px; pointer-events: none; }
     /* Slide-out bar: T / V tabs, pin, settings */
     .bar {
       display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap;
@@ -99,21 +99,22 @@
       padding: 3px 0; border-radius: 999px;
       transition: max-width 250ms ${EASE}, opacity 250ms ${EASE}, transform 250ms ${EASE}, padding 250ms ${EASE};
     }
+    .tb svg { width: 11px; height: 11px; }
     .bar.open {
       max-width: 260px; opacity: 1; transform: none; pointer-events: auto;
-      padding: 3px 6px; background: rgba(0, 0, 0, .04);
+      padding: 1px 4px; background: rgba(0, 0, 0, .04);
     }
     .vtab {
-      flex: none; width: 28px; height: 24px; border: 0; border-radius: 999px; padding: 0; cursor: pointer;
-      background: transparent; color: rgba(26, 26, 26, .55); font: 600 12px/1 Inter, -apple-system, "Segoe UI", sans-serif;
+      flex: none; width: 22px; height: 18px; border: 0; border-radius: 999px; padding: 0; cursor: pointer;
+      background: transparent; color: rgba(26, 26, 26, .55); font: 600 10px/1 Inter, -apple-system, "Segoe UI", sans-serif;
       transition: background 250ms ${EASE}, color 250ms ${EASE};
     }
     .vtab:hover { color: #1a1a1a; background: rgba(0, 0, 0, .05); }
     .vtab.active { background: #e11d2e; color: #fff; }
-    .bar .tb { width: 26px; height: 24px; }
+    .bar .tb { width: 20px; height: 18px; }
     .sep { width: 1px; height: 16px; background: rgba(0, 0, 0, .12); margin: 0 2px; }
     .tb {
-      width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 7px;
+      width: 18px; height: 18px; display: grid; place-items: center; border: 0; border-radius: 5px;
       background: transparent; color: rgba(26, 26, 26, .55); cursor: pointer; padding: 0;
       transition: background 250ms ${EASE}, color 250ms ${EASE};
     }
@@ -125,12 +126,13 @@
     iframe { flex: 1; border: 0; width: 100%; min-height: 0; background: transparent; color-scheme: light; }
     .panel.dragging iframe { pointer-events: none; }
     .bubble {
-      width: 52px; height: 52px; border-radius: 50%; padding: 0; cursor: pointer;
+      width: 40px; height: 40px; border-radius: 50%; padding: 0; cursor: grab; touch-action: none;
       display: grid; place-items: center; animation: bubbleIn 300ms ${EASE};
       transition: transform 250ms ${EASE};
     }
     .bubble:hover { transform: scale(1.08); }
-    .bubble img { width: 32px; height: 32px; }
+    .bubble img { width: 24px; height: 24px; pointer-events: none; }
+    .bubble.dragging { cursor: grabbing; }
     .hidden { display: none !important; }
   `;
 
@@ -234,7 +236,7 @@
       activated = false;
       teardown();
     });
-    bubble.addEventListener('click', () => setMinimized(false));
+    enableBubbleDrag(); // drag to move; a plain click opens the panel again
     enableDrag();
     clearInterval(placeTimer);
     placeTimer = setInterval(() => {
@@ -301,7 +303,48 @@
     const y = clamp(ui.pos ? ui.pos.y : d.y, MARGIN, innerHeight - 160);
     const height = Math.max(240, Math.min(innerHeight - topGap() - 12, innerHeight - y - 12));
     Object.assign(panel.style, { left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px' });
-    Object.assign(bubble.style, { top: topGap() + 'px', right: '16px' }); // minimized icon: top-right corner
+    if (ui.bubblePos) { // where the user dragged the minimized icon (kept on screen)
+      const bx = clamp(ui.bubblePos.x, MARGIN, innerWidth - 40 - MARGIN);
+      const by = clamp(ui.bubblePos.y, MARGIN, innerHeight - 40 - MARGIN);
+      Object.assign(bubble.style, { left: bx + 'px', top: by + 'px', right: 'auto' });
+    } else {
+      Object.assign(bubble.style, { top: topGap() + 'px', right: '16px', left: 'auto' }); // default: top-right corner
+    }
+  }
+
+  function enableBubbleDrag() {
+    let start = null;
+    let moved = false;
+    bubble.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const r = bubble.getBoundingClientRect();
+      start = { dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY };
+      moved = false;
+      bubble.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    bubble.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return; // small wobble = click
+      moved = true;
+      bubble.classList.add('dragging');
+      const x = clamp(e.clientX - start.dx, MARGIN, innerWidth - 40 - MARGIN);
+      const y = clamp(e.clientY - start.dy, MARGIN, innerHeight - 40 - MARGIN);
+      Object.assign(bubble.style, { left: x + 'px', top: y + 'px', right: 'auto' });
+    });
+    const end = () => {
+      if (!start) return;
+      start = null;
+      bubble.classList.remove('dragging');
+      if (moved) {
+        ui.bubblePos = { x: parseFloat(bubble.style.left), y: parseFloat(bubble.style.top) };
+        save();
+      } else {
+        setMinimized(false); // plain click: open the panel
+      }
+    };
+    bubble.addEventListener('pointerup', end);
+    bubble.addEventListener('pointercancel', () => { start = null; bubble.classList.remove('dragging'); });
   }
 
   function enableDrag() {
