@@ -41,7 +41,7 @@
     btn = document.createElement('button');
     btn.className = 'btn';
     btn.type = 'button';
-    btn.title = 'Explain (English Tools)';
+    btn.title = 'Explain (English Tools) – drag to move it, right-click to put it back next to the selection';
     btn.setAttribute('aria-label', 'Explain the selected text with English Tools');
     btn.textContent = 'E';
     root.append(style, btn);
@@ -49,14 +49,73 @@
 
     // Keep the page's selection alive while clicking the icon.
     btn.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    enableDrag();
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (justDragged) { justDragged = false; return; } // end of a drag, not a click
       const req = current;
       hide();
       if (!req || !alive()) return;
       const api = globalThis.__englishTools;
       if (api && typeof api.explain === 'function') api.explain(req);
+    });
+  }
+
+  // ---------- movable E button: once dragged, it always appears at that spot ----------
+  const POS_KEY = 'eButtonPos';
+  let fixedPos = null;      // {x, y} in the window, or null = next to the selection
+  let posLoaded = false;
+  let justDragged = false;
+  async function loadPos() {
+    if (posLoaded) return;
+    posLoaded = true;
+    try {
+      const v = (await chrome.storage.local.get(POS_KEY))[POS_KEY];
+      if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) fixedPos = v;
+    } catch {}
+  }
+  function savePos() {
+    try { chrome.storage.local.set({ [POS_KEY]: fixedPos }).catch(() => {}); } catch {}
+  }
+  function enableDrag() {
+    let start = null;
+    let moved = false;
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const r = btn.getBoundingClientRect();
+      start = { dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY };
+      moved = false;
+      btn.setPointerCapture(e.pointerId);
+    });
+    btn.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return; // tiny wobble = click
+      moved = true;
+      btn.style.cursor = 'grabbing';
+      btn.style.left = Math.min(Math.max(4, e.clientX - start.dx), innerWidth - SIZE - 4) + 'px';
+      btn.style.top = Math.min(Math.max(4, e.clientY - start.dy), innerHeight - SIZE - 4) + 'px';
+    });
+    const end = () => {
+      if (!start) return;
+      start = null;
+      btn.style.cursor = '';
+      if (moved) {
+        fixedPos = { x: parseFloat(btn.style.left), y: parseFloat(btn.style.top) };
+        savePos();
+        justDragged = true;               // swallow the click that follows the drag
+        setTimeout(() => { justDragged = false; }, 300);
+      }
+    };
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', end);
+    // Right-click: forget the saved spot → appear next to the selection again.
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      fixedPos = null;
+      savePos();
+      check();
     });
   }
 
@@ -81,6 +140,7 @@
 
   function show(x, y) {
     if (!host || !host.isConnected) build();
+    if (fixedPos) { x = fixedPos.x; y = fixedPos.y; } // user put the button somewhere: always use that spot
     const left = Math.min(Math.max(4, x), innerWidth - SIZE - 4);
     const top = Math.min(Math.max(4, y), innerHeight - SIZE - 4);
     btn.style.left = left + 'px';
@@ -92,8 +152,9 @@
     current = null;
   }
 
-  function check() {
+  async function check() {
     if (!alive()) { hide(); return; }
+    await loadPos();
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) { hide(); return; }
     const text = usableText(sel.toString());
@@ -121,6 +182,6 @@
     const sel = window.getSelection();
     if (current && (!sel || sel.isCollapsed)) hide();
   }, { passive: true });
-  window.addEventListener('scroll', hide, { passive: true, capture: true });
+  window.addEventListener('scroll', () => { if (!fixedPos) hide(); }, { passive: true, capture: true }); // a placed button stays put
   window.addEventListener('resize', hide, { passive: true });
 })();
